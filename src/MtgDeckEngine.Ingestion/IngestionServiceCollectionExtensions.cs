@@ -89,6 +89,10 @@ public static class IngestionServiceCollectionExtensions
         // The navigable deck view: cards, combos from both sources, and the
         // edges between them.
         services.AddScoped<IDeckPrimerService, DeckPrimerService>();
+
+        // Poses a checkable question about candidate cards and checks the
+        // answer. Calls no model — see ICandidateVerificationService.
+        services.AddScoped<ICandidateVerificationService, CandidateVerificationService>();
         services.AddHostedService<StartupIngestionWorker>();
         return services;
     }

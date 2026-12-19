@@ -456,6 +456,14 @@ GET  /api/commanders/{slug}/build-deck/export
      ?totalBudgetEur=120&maxBracket=3
      → Same build, returned as a pasteable decklist instead of JSON
 
+POST /api/decks/verify-candidates
+     { deckList, candidates[], commanderSlug? }
+     → text/plain: a pasteable question about each candidate, with every
+       card's oracle text inline. Calls no model.
+POST /api/decks/verify-candidates/apply
+     { deckList, candidates[], verdictsJson }
+     → the answer, checked verdict by verdict against the real oracle text
+
 POST /api/decks/primer/save
      { name, deckList, primer?, commanderSlug? }
      → Save a pasted list together with its primer; returns the deck id
@@ -624,6 +632,38 @@ Two things to keep straight:
 `missingCardNamed` is stored rather than derived. Inferring which piece is
 absent from the count alone means re-deriving the pool at query time, and the
 graph does not hold the pool.
+
+### Judgement is asked as a checkable question, not outsourced
+
+The engine surfaces candidates well and judges them badly — on one real list it
+offered a EUR 0.02 Divination for a EUR 4,311 Timetwister, and a colourless deck
+was told to add Mox Amber, which produces nothing there. Those are not ranking
+bugs; they need someone to read the card and the deck together.
+
+`POST /api/decks/verify-candidates` poses that reading as a question whose
+answer is verifiable: for each candidate it asks whether the card produces mana
+**in this deck**, the earliest turn the deck could deploy it, which existing
+role it merely duplicates, and which enablers the deck lacks — the four
+questions behind the four errors above. Every card's oracle text is inline,
+because the check is that the answer quotes from it and a quote can only be
+verified against text both sides saw.
+
+**No model is called.** The engine's job is to pose a verifiable question and
+verify the answer; who answers — a browser tab, an API, a person — is
+transport. Keeping it out means the pair costs nothing to run, and swapping in
+an API later changes neither the schema nor the check.
+
+**`evidenceFromOracleText` is what makes the rest usable.** A verdict must quote
+the card's own text verbatim; `VerdictValidator` normalises typography, then
+discards any verdict whose quote does not appear. Tested against the exact
+failure it exists for: a claim that Mox Amber taps for "one mana of any color" —
+plausible, well-formed, and absent from the card.
+
+Three limits, all reported rather than hidden: a quote proves the evidence is
+real, **not** that the conclusion drawn from it is right; verdicts about cards
+nobody asked about come back in `NotAsked`; candidates the answer skipped come
+back in `Unanswered`. Unparseable JSON yields zero verdicts, not an exception —
+"nothing could be read" is a result the caller needs to see.
 
 ### The primer is data, not decoration
 
