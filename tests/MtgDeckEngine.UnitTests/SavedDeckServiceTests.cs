@@ -157,4 +157,61 @@ public class SavedDeckServiceTests
         Assert.Equal(3, row.BracketLevel);
         Assert.Equal(250m, row.BudgetEur);
     }
+
+    [Fact]
+    public async Task Round_trips_the_primer()
+    {
+        // The read query projects its variables explicitly, so a field bound by
+        // an OPTIONAL but absent from the SELECT comes back null with no error.
+        // That is how this one shipped: saved correctly, read back empty.
+        const string primer = "## How do we win?\n- Basalt Monolith + Rings of Brighthearth";
+        var svc = NewService();
+
+        var saved = await svc.SaveAsync(
+            "with primer", Slug, Cards(), Bracket(), null, null, null, primer);
+        var reloaded = await svc.GetAsync(saved.Id);
+
+        Assert.Equal(primer, saved.Primer);
+        Assert.Equal(primer, reloaded!.Primer);
+    }
+
+    [Fact]
+    public async Task A_deck_with_no_primer_reads_back_null()
+    {
+        var svc = NewService();
+        var saved = await svc.SaveAsync("no primer", Slug, Cards(), Bracket(), null, null);
+
+        Assert.Null((await svc.GetAsync(saved.Id))!.Primer);
+    }
+
+    [Fact]
+    public async Task Saving_with_an_id_overwrites_instead_of_minting_a_new_one()
+    {
+        // The id is what a phone bookmarks. An edit that changes it breaks
+        // every link to the deck, silently.
+        var svc = NewService();
+        var first = await svc.SaveAsync("v1", Slug, Cards(), Bracket(), null, null, null, "primer v1");
+
+        var second = await svc.SaveAsync(
+            "v2", Slug, Cards(), Bracket(), null, null, null, "primer v2", first.Id);
+
+        Assert.Equal(first.Id, second.Id);
+
+        var reloaded = await svc.GetAsync(first.Id);
+        Assert.Equal("v2", reloaded!.Name);
+        Assert.Equal("primer v2", reloaded.Primer);
+    }
+
+    [Fact]
+    public async Task Overwriting_does_not_leave_the_old_cards_behind()
+    {
+        // The triples are additive, so a re-save without a delete would stack
+        // the new card slots on top of the old ones.
+        var svc = NewService();
+        var first = await svc.SaveAsync("v1", Slug, Cards(5), Bracket(), null, null);
+
+        await svc.SaveAsync("v2", Slug, Cards(3), Bracket(), null, null, null, null, first.Id);
+
+        Assert.Equal(3, (await svc.GetAsync(first.Id))!.Cards.Count);
+    }
 }

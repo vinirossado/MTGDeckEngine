@@ -186,3 +186,90 @@ export interface DeckOption {
   cards: CardRecommendation[];
   bracketDetail: DeckBracket | null;
 }
+
+// ---- deck primer: the navigable view of a deck ----
+
+export type CardRole = 'Land' | 'Ramp' | 'Draw' | 'Removal' | 'Creature' | 'Other';
+
+export type GameChangerCategory =
+  | 'Disruption' | 'Tutors' | 'ResourceAdvantage' | 'PermanentFastMana' | 'ComboPieces';
+
+export interface PrimerCard {
+  name: string;
+  oracleId: string | null;
+  quantity: number;
+  isCommander: boolean;
+  priceEur: number | null;
+  manaValue: number | null;
+  typeLine: string | null;
+  oracleText: string | null;
+  imageUrl: string | null;
+  role: CardRole;
+  isGameChanger: boolean;
+  gameChangerCategory: GameChangerCategory | null;
+  isReserved: boolean;
+  /** Combos this card belongs to. Precomputed server-side. */
+  comboIds: string[];
+}
+
+export interface PrimerCombo {
+  id: string;
+  source: 'Primer' | 'Spellbook';
+  pieces: string[];
+  text: string;
+  section: string | null;
+  /** Pieces the line names that the deck no longer contains. */
+  missingPieces: string[];
+  /** How to execute it, step by step. Spellbook combos only. */
+  steps: string[];
+  /** Conditions the steps assume — summoning sickness, a card in hand. */
+  prerequisites: string | null;
+}
+
+/** A combo the deck is exactly one card short of. */
+export interface ComboNearMiss {
+  id: string;
+  pieces: string[];
+  missingCards: string[];
+  produces: string[];
+  steps: string[];
+  prerequisites: string | null;
+}
+
+export interface PrimerLine {
+  text: string;
+  cards: string[];
+  isListItem: boolean;
+}
+
+export interface PrimerSection {
+  title: string;
+  lines: PrimerLine[];
+}
+
+export interface DeckPrimerView {
+  commanderName: string | null;
+  commanderSlug: string | null;
+  cardCount: number;
+  totalPriceEur: number;
+  cards: PrimerCard[];
+  sections: PrimerSection[];
+  combos: PrimerCombo[];
+  nearMisses: ComboNearMiss[];
+  unresolvedCards: string[];
+  primerOrphans: string[];
+  bracket: DeckBracket | null;
+}
+
+export interface SavePrimerRequest {
+  name: string;
+  deckList: string;
+  primer?: string | null;
+  commanderSlug?: string | null;
+}
+
+export interface DeckPrimerRequest {
+  deckList: string;
+  primer?: string | null;
+  commanderSlug?: string | null;
+}

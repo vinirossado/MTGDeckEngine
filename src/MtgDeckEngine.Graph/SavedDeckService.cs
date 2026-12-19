@@ -31,9 +31,16 @@ public sealed class SavedDeckService(IGraphRepository repo) : ISavedDeckService
         string? notes,
         decimal? budgetEur,
         string? commanderName = null,
+        string? primer = null,
+        string? id = null,
         CancellationToken cancellationToken = default)
     {
-        var id = Guid.NewGuid().ToString("N");
+        // Overwrite rather than mint: the caller's id is a live bookmark.
+        // Delete first, because the triples are additive and a re-save would
+        // otherwise leave the old card slots alongside the new ones.
+        if (!string.IsNullOrWhiteSpace(id))
+            await DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+        id ??= Guid.NewGuid().ToString("N");
         var savedAt = DateTimeOffset.UtcNow;
         var total = cards.Sum(c => c.PriceEur ?? 0m);
         var deck = new SavedDeck(
@@ -46,6 +53,7 @@ public sealed class SavedDeckService(IGraphRepository repo) : ISavedDeckService
             Cards:          cards,
             Bracket:        bracket,
             Notes:          notes,
+            Primer:         primer,
             BudgetEur:      budgetEur,
             CommanderName:  commanderName);
 
@@ -62,6 +70,8 @@ public sealed class SavedDeckService(IGraphRepository repo) : ISavedDeckService
         Assert(g, deckNode, MtgVocab.Property("hasSavedAt"), DateTime(g, savedAt));
         if (!string.IsNullOrWhiteSpace(notes))
             Assert(g, deckNode, MtgVocab.Property("hasNotes"), g.CreateLiteralNode(notes));
+        if (!string.IsNullOrWhiteSpace(primer))
+            Assert(g, deckNode, MtgVocab.Property("hasPrimer"), g.CreateLiteralNode(primer));
         if (budgetEur is decimal b)
             Assert(g, deckNode, MtgVocab.Property("hasBudgetEur"), Dec(g, b));
         // Persisted so the plain-text export still names the commander after a
@@ -173,7 +183,7 @@ ORDER BY DESC(?savedAt)";
         var sparql = $@"
 PREFIX mtg: <{MtgVocab.Namespace}>
 
-SELECT ?name ?commander ?total ?count ?savedAt ?notes ?budget ?bracketLevel ?bracketLabel ?commanderName
+SELECT ?name ?commander ?total ?count ?savedAt ?notes ?primer ?budget ?bracketLevel ?bracketLabel ?commanderName
        ?bracketIsEstimate ?bracketMld ?bracketExtraTurns
        ?ordinal ?cardName ?oracleId ?price ?typeLine ?category ?imageUrl
 WHERE {{
@@ -184,6 +194,7 @@ WHERE {{
                 mtg:hasSavedAt   ?savedAt .
     OPTIONAL {{ <{deckUri}> mtg:hasTotalPriceEur ?total }}
     OPTIONAL {{ <{deckUri}> mtg:hasNotes         ?notes }}
+    OPTIONAL {{ <{deckUri}> mtg:hasPrimer        ?primer }}
     OPTIONAL {{ <{deckUri}> mtg:hasBudgetEur     ?budget }}
     OPTIONAL {{ <{deckUri}> mtg:hasBracketLevel  ?bracketLevel }}
     OPTIONAL {{ <{deckUri}> mtg:hasBracketLabel  ?bracketLabel }}
@@ -257,6 +268,7 @@ ORDER BY ?ordinal";
             Cards:         cards,
             Bracket:       bracket,
             Notes:         Str(first, "notes"),
+            Primer:        Str(first, "primer"),
             BudgetEur:     Dec(first, "budget"),
             CommanderName: Str(first, "commanderName"));
     }

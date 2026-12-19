@@ -12,7 +12,13 @@ public sealed record SavedDeck(
     DeckBracket? Bracket = null,
     string? Notes = null,
     decimal? BudgetEur = null,
-    string? CommanderName = null);
+    string? CommanderName = null,
+    /// <summary>
+    /// The deck's written primer, as markdown. Stored with the deck because it
+    /// describes that list and goes stale the moment the list changes — keeping
+    /// it anywhere else guarantees the two drift apart unnoticed.
+    /// </summary>
+    string? Primer = null);
 
 /// <summary>Row shape for the deck list — no card payload, so listing stays cheap.</summary>
 public sealed record SavedDeckSummary(

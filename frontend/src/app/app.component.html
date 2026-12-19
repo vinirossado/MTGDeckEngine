@@ -23,6 +23,11 @@
                 [class.bg-accent2]="mode() === 'discover'"
                 [class.text-bg]="mode() === 'discover'"
                 class="px-3 py-1.5 transition-colors">Discover</button>
+        <button (click)="setMode('primer')"
+                [class.bg-accent2]="mode() === 'primer'"
+                [class.text-bg]="mode() === 'primer'"
+                [class.text-muted]="mode() !== 'primer'"
+                class="px-3 py-1.5 transition-colors">Primer</button>
       </div>
 
       <!-- On-demand commander ingest (commander mode only) -->
@@ -52,7 +57,16 @@
     </div>
   </header>
 
-  <div class="max-w-7xl w-full mx-auto px-6 py-6 grid grid-cols-[280px_1fr] gap-6 flex-1">
+  <!-- ─────────────────── Primer / combo view ─────────────────── -->
+  <!-- Self-contained: owns its own input, request and selection state, so it
+       adds nothing to this template's size beyond the tab and this block. -->
+  <div *ngIf="mode() === 'primer'" class="max-w-7xl mx-auto w-full px-6 py-6">
+    <app-deck-primer />
+  </div>
+
+
+  <div *ngIf="mode() !== 'primer'"
+       class="max-w-7xl w-full mx-auto px-6 py-6 grid grid-cols-[280px_1fr] gap-6 flex-1">
 
     <!-- ───────────────────── Sidebar ────────────────────── -->
     <aside class="flex flex-col gap-6">

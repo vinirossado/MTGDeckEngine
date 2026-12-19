@@ -16,6 +16,9 @@ import type {
   SavedDeck,
   SavedDeckSummary,
   BuildAndSaveRequest,
+  DeckPrimerRequest,
+  DeckPrimerView,
+  SavePrimerRequest,
 } from './api.types';
 
 @Injectable({ providedIn: 'root' })
@@ -132,6 +135,26 @@ export class MtgApiService {
 
   deleteSavedDeck(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/decks/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * The navigable view of a deck: cards, combos from the written primer and
+   * from Commander Spellbook, and the edges between them. The primer is
+   * optional — a deck without one still gets its cards and its Spellbook combos.
+   */
+  deckPrimer(req: DeckPrimerRequest): Observable<DeckPrimerView> {
+    return this.http.post<DeckPrimerView>(`${this.base}/decks/primer`, req);
+  }
+
+  /** Save a pasted list together with its primer, so it can be reopened by id. */
+  savePrimerDeck(req: SavePrimerRequest): Observable<SavedDeck> {
+    return this.http.post<SavedDeck>(`${this.base}/decks/primer/save`, req);
+  }
+
+  /** The playable view of a deck already saved — the phone's entry point. */
+  savedDeckPrimer(id: string): Observable<DeckPrimerView> {
+    return this.http.get<DeckPrimerView>(
+      `${this.base}/decks/${encodeURIComponent(id)}/primer`);
   }
 
   ingest(slug: string): Observable<IngestSummary> {

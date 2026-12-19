@@ -86,6 +86,9 @@ public static class IngestionServiceCollectionExtensions
         // cache — the triplestore indexes only cards some ingested deck played.
         services.AddScoped<IDeckUpgradeService, DeckUpgradeService>();
 
+        // The navigable deck view: cards, combos from both sources, and the
+        // edges between them.
+        services.AddScoped<IDeckPrimerService, DeckPrimerService>();
         services.AddHostedService<StartupIngestionWorker>();
         return services;
     }

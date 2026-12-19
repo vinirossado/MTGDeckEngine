@@ -16,6 +16,7 @@ import type {
   SavedDeckSummary,
 } from './api/api.types';
 import { CardGridComponent } from './components/card-grid.component';
+import { DeckPrimerComponent } from './components/deck-primer.component';
 
 interface Preset {
   key: string;
@@ -24,12 +25,12 @@ interface Preset {
   run: () => void;
 }
 
-type Mode = 'commander' | 'format' | 'discover';
+type Mode = 'commander' | 'format' | 'discover' | 'primer';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule, CardGridComponent, DecimalPipe, PercentPipe],
+  imports: [CommonModule, FormsModule, CardGridComponent, DeckPrimerComponent, DecimalPipe, PercentPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
 })
