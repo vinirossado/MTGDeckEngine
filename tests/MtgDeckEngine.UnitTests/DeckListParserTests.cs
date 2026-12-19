@@ -163,4 +163,23 @@ public class DeckListParserTests
         Assert.Contains(parsed, e => e.Name == "Island" && e.Quantity == 2);
         Assert.Contains(parsed, e => e.Name == "Kinnan, Bonder Prodigy");
     }
+
+    [Fact]
+    public void The_round_trip_keeps_the_commander_a_commander()
+    {
+        // Asserting the name survived was not enough. The exporter used to mark
+        // the command zone with a blank line and the parser reads headers, so a
+        // deck exported and re-imported came back with its commander demoted to
+        // an ordinary card — and an empty commander slug silently disables every
+        // colour-identity filter downstream.
+        var text = DeckTextExporter.ToText(
+            ["Sol Ring", "Island"], commanderName: "Kinnan, Bonder Prodigy");
+
+        var parsed = Parse(text);
+
+        var commander = Assert.Single(parsed, e => e.IsCommander);
+        Assert.Equal("Kinnan, Bonder Prodigy", commander.Name);
+        Assert.All(parsed.Where(e => !e.IsCommander),
+            e => Assert.NotEqual("Kinnan, Bonder Prodigy", e.Name));
+    }
 }

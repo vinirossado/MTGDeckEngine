@@ -23,6 +23,16 @@ public static class MutableProperties
     [
         "hasPriceEur",
         "hasPriceUsd",
+        // Which printing the price came from moves with the price: a cheaper
+        // reprint changes both at once, so leaving the old set code behind
+        // attributes the new price to the wrong printing.
+        "hasSetCode",
+        // Asserted only when true, which is exactly what makes it unsafe to
+        // leave behind. WotC revises the Game Changer list, and a card dropped
+        // from it keeps its stale "true" forever unless the triple is cleared —
+        // the same shape of bug as the duplicated prices, with the bracket
+        // evaluator as the victim instead of the budget.
+        "isGameChanger",
     ];
 
     /// <summary>Commander-level tournament aggregates, recomputed each run.</summary>

@@ -456,6 +456,26 @@ GET  /api/commanders/{slug}/build-deck/export
      ?totalBudgetEur=120&maxBracket=3
      → Same build, returned as a pasteable decklist instead of JSON
 
+POST /api/decks/primer/save
+     { name, deckList, primer?, commanderSlug? }
+     → Save a pasted list together with its primer; returns the deck id
+GET  /api/decks/{id}/primer
+     → The playable view of a saved deck. The phone's entry point:
+       the UI deep-links as /?deck={id}
+
+POST /api/decks/primer
+     { deckList, primer?, commanderSlug? }
+     → The navigable view of a deck: cards, combos from the written primer and
+       from Commander Spellbook, and which cards belong to which
+
+POST /api/decks/upgrade
+     { deckList, commanderSlug?, maxCardPriceEur?, maxBracket?,
+       onlySuggestPrintedAfter?, suggestionsPerCut? }
+     → Audit an existing list and propose replacements: what is banned, what is
+       over the price cap, and ranked candidates for each slot
+POST /api/decks/upgrade/export
+     → The same plan as a pasteable decklist with every top pick taken
+
 GET  /api/ingest/trigger
      → Manually trigger ingestion cycle (dev only)
 
@@ -524,6 +544,170 @@ lower bound for commanders, the shrunk win-rate blend for cards, the greedy
 budget knapsack), and the **Commander Bracket comes from Commander Spellbook
 over HTTP**. Re-running the query and sorting by `winRate` will not reproduce
 the API's ordering.
+
+### Improving a list you already play is a different problem
+
+Everything else in this engine is `commander slug → 99 cards`. `POST
+/api/decks/upgrade` is the other direction: a list goes in, a diff comes out.
+A list that exists carries constraints a fresh build does not — its archetype
+is already chosen, the pilot already owns the cards, and the useful output is
+what to change, not a deck.
+
+**Card facts come from the Scryfall bulk cache, not the triplestore.** The
+graph indexes only cards that appeared in some ingested deck — about 13,000 of
+Scryfall's 39,000 — so a pasted list routinely contains cards it has never
+seen (4 of 100 on the first list tried), and a candidate pool drawn from it
+silently excludes everything nobody has played yet. The graph is the right home
+for the *signal*; it is not a card index.
+
+**Candidates are ranked against the card leaving the slot, not in the
+abstract**, and deliberately not by popularity. A commander with both a casual
+and a competitive shell has an EDHREC profile describing the casual one — for
+Omarthis, a +1/+1-counters deck of Steel Overseer and Urza lands, nothing like
+the cEDH artifact list. Ranking replacements for a competitive deck by
+inclusion rate recommends the other deck. `UpgradeScorer` keys on function
+overlap, role, net mana output and curve distance, which are properties of the
+card itself.
+
+**Mana output is net of the activation cost.** Cascading Cataracts reads "{5},
+{T}: Add five mana in any combination of colors" and nets nothing; reading the
+output side alone ranked it the single best replacement for Mishra's Workshop
+in the game, because five is bigger than three.
+
+**Scryfall legality does not filter out non-cards.** Sticker sheets,
+attractions, art series and Un-set products come back `commander: legal`, and
+the Unfinity sticker "Happy Dead Squirrel" was ranked the best replacement for
+a Mox on exactly that basis. `ScryfallCard.IsPlayableCard` screens on set type
+and layout.
+
+Two limits worth knowing, both found on the first real list:
+
+- **The scorer has no notion of what a specific deck doubles or restricts.** An
+  Omarthis list running Forsaken Monument ("whenever you tap a permanent for
+  {C}, add an additional {C}") wants cards producing true `{C}` and not cards
+  producing "one mana of any color" — the generic scorer cannot see that, and
+  neither can it see that Chrome Mox produces nothing at all in a deck with no
+  coloured cards to imprint.
+- **"For each" is invisible to the regex.** Cloudpost's "{T}: Add {C} for each
+  Locus on the battlefield" is read as 1.
+
+So the ranking is a shortlist to judge, not an answer to paste.
+
+### Combos are in the graph now, including the ones you almost have
+
+`CommanderIngestor` calls Commander Spellbook's `find-my-combos` with the
+commander's EDHREC card pool and writes the result into the commander's context
+graph as `mtg:Combo` nodes — `usesCard` / `usesCardNamed`, `produces` a
+`mtg:ComboFeature`, `hasMissingCardCount`, `missingCardNamed`.
+
+Until now Spellbook's answer was consumed once to grade a bracket and thrown
+away, so "which cards in this pool combo with each other" was a question the
+graph could not answer at all — in a project about a combo deck. A combo is a
+relationship between cards, which is the shape RDF exists for.
+
+**The `almostIncluded` half is the valuable one.** `estimate-bracket` reports
+only what a list already assembles; `find-my-combos` also reports what it is
+missing cards for, and `missingCardNamed` turns "what single card unlocks the
+most lines" into a GROUP BY. For Omarthis's pool that is 25 assembled combos
+against 112 one card away.
+
+Two things to keep straight:
+
+- **Combos are commander-scoped, never global.** Which combos are reachable
+  depends on the pool they were found in. Asserting them in the default graph
+  would claim a card pair combos in every deck that happens to run both.
+- **The ingested pool is EDHREC's, not your deck's.** For a commander with both
+  a casual and a competitive shell, the graph's answer describes the popular
+  build — it will report cards "missing" that a competitive list already runs.
+  A deck-level answer needs `find-my-combos` called with that deck's cards.
+
+`missingCardNamed` is stored rather than derived. Inferring which piece is
+absent from the count alone means re-deriving the pool at query time, and the
+graph does not hold the pool.
+
+### The primer is data, not decoration
+
+`POST /api/decks/primer` turns a decklist plus a written primer into something
+navigable: the card list, the combos, and the plan, cross-linked. The frontend's
+**Primer** tab renders it — clicking a card dims every combo and every primer
+line that does not use it, and clicking a combo does the same to the cards. The
+card-to-combo edges are resolved server side so the client never redoes the name
+matching.
+
+Generic by construction: a deck with no primer still gets its cards and every
+combo Commander Spellbook finds. Nothing in the pipeline knows about any
+particular deck.
+
+**Exact name matching does not survive a real primer.** The one this was built
+against writes `Grimm Monolith`, `Ashnod's Alter`, `Alter of Dimentia` and
+`Staff of Completion` for four cards the deck plays, names a card by a fragment
+(`Wurmcoil`), names two with a slash (`Manifold/Voltaic Key`), and refers to a
+pair by what they share (`Any Karn`). `PrimerCardLinker` scans token n-grams
+longest-first with a bounded edit distance and token-prefix hits; all four
+typos, the fragment, the slash pair and the shared name are covered by tests.
+
+**Two sources of combo, both kept.** Spellbook knows pairs that go infinite and
+finds ones the author never noticed; the author knows lines that need judgement
+to state — "Metalworker producing at least 3 + Voltaic Construct" is a plan, not
+a card pair. A Spellbook pair a primer line already covers is dropped, compared
+on the piece set so order does not matter.
+
+**A primer goes stale silently, so the view says so.** When the list loses a
+card the primer still names, the combo line reads exactly as it always did —
+`Grimm Monolith + Forsaken Monument + Rings of Brighthearth` renders as a
+two-card combo and looks like it works. `MissingPieces` marks the line and
+`PrimerOrphans` marks the deck.
+
+**The orphan scan needs a tight scope or it is noise.** Scanning all prose
+against the whole 39k-card index reported 120 orphans including `Library`,
+`Copy`, `Sacrifice`, `Manifest`, `X` and `Artifacts` — ordinary English words
+that are also card names. Narrowed to phrases of two or more capitalised tokens,
+matched against cards inside the commander's colour identity, it reports exactly
+the two real ones. The identity filter is what drops the primer's own list of
+threats to fear (Cyclonic Rift, Blood Moon, Dockside Extortionist), which were
+never meant to be in the deck.
+
+**The primer doubles as a protection list** for `POST /api/decks/upgrade` with
+`generalUpgrades`: a card the primer names is doing a job its author chose it
+for, and no general upgrade will touch it.
+
+### The Primer tab is the phone view
+
+The **Primer** tab is built for a phone at a table, and two things follow from
+that. Cards / Combos / Plan are **tabs, not panels**: a hundred-card list and a
+combo list in one scroll means reaching the combos costs a hundred rows of
+thumb. And the deck arrives **by id in the URL** (`/?deck={id}`) — a phone is
+for reading a deck saved at a desk, not for pasting a decklist with a thumb.
+
+Selection is one signal shared across the panes, so tapping a card in Cards and
+switching to Combos shows that card's combos lit. A banner names what is
+filtered and clears it.
+
+`POST /api/decks/primer/save` stores the list with its primer on the saved deck
+(`mtg:hasPrimer`). The primer lives **with** the deck deliberately: it describes
+that list and goes stale the moment the list changes, so storing it anywhere
+else guarantees the two drift apart unnoticed.
+
+**Moxfield has no write API** — no portal, no documented endpoints, and the
+undocumented `api2.moxfield.com` needs the user's own session and breaks without
+notice (reading one public deck already returns a Cloudflare 403 from a script).
+So the integration is a clipboard: the Cards pane copies the list in the plain
+"N Card Name" form its paste-import expects.
+
+### General upgrades are tournament frequency, not a fit score
+
+The first attempt ranked the deck's own cards by how much their function labels
+overlapped the union of every label in the deck, and offered the worst for
+replacement. That is unsound rather than mistuned — similarity to a union
+punishes specialisation, so the deck's sweeper and its one big threat scored
+zero and were offered first. It recommended cutting `Sol Ring`.
+
+It now ranks cards the deck does **not** run by how many ingested tournament
+decks play them, which is a real signal the graph already holds. State its
+limits with it: it is popularity across the whole format, so it favours
+generically strong cards over archetype fit, and it says nothing about what the
+card would replace. For a colourless deck it offers fetchlands, which need basic
+lands the deck does not play. It is a shortlist to judge, never a swap.
 
 ### Commander slugs must match EDHREC exactly
 
@@ -650,17 +834,41 @@ So Spellbook is used for what it uniquely knows — which cards are Game
 Changers, which pairs combo and how fast, what is banned — and `BracketRules`
 applies WotC's published rules to those signals.
 
-**A decklist can only establish brackets 2 to 4.**
+**A decklist establishes brackets 2 to 5** — rules as revised 14 Dec 2026.
 
-- **5 is not derivable.** Brackets 4 and 5 have *identical* card-list rules;
-  the difference is a competitive, metagame-aware mindset. Reporting 5 from a
-  list claims to read intent. Decks that reach 4 carry a note saying so.
-- **1 is not derivable either.** Exhibition and Core differ by theme, not by
-  any rule a list breaks, so 2 is the floor.
+- **5 became derivable.** It used not to be: brackets 4 and 5 had *identical*
+  card-list rules, so nothing in a list could tell them apart. Bracket 4 now
+  has limits of its own — at most 6 Game Changers, at most 3 of them Permanent
+  Fast Mana, and **no mass land denial** — and the only thing above Bracket 4
+  is 5. Mass land denial therefore forces 5, where it used to force 4.
+- **1 is still not derivable.** Exhibition and Battlecruiser forbid the same
+  cards and differ by theme, so 2 is the floor.
 - **0 means illegal**, not a bracket — the list contains banned cards.
+- The derived level is a **floor, not a ceiling**: several rules are written as
+  intent ("no intent to take multiple extra turns"), and each bracket carries an
+  expectation of game length that no list can show. `BracketRules.FloorNote`
+  says so on every verdict.
 
-Bracket 3 permits combos that only assemble late, so combo speed matters:
-Spellbook's `speed >= 4` counts as early and forces 4.
+**The brackets were renamed.** 2 Core → **Battlecruiser**, 3 Upgraded →
+**Clash**, 4 Optimized → **High-Power**, 5 cEDH → **Unlimited**. 1 is still
+Exhibition.
+
+**Combo speed no longer grades anything.** Bracket 3 used to permit combos that
+only assembled late, so `speed >= 4` forced 4. The revision removed the "before
+turn six" wording: Bracket 3 permits **no two-card combo at any speed**, so any
+such combo forces 4. Speed is still reported, because it is what the pilot needs
+to know; it just no longer moves a number.
+
+**Game Changers now carry a category**, and one of the five is load-bearing.
+Bracket 3 allows three Game Changers but **no Permanent Fast Mana one**, and
+Bracket 4 allows three of its six — so counting Game Changers without knowing
+which are fast mana cannot evaluate either rule. Membership still comes from
+Scryfall's `game_changer` flag, which tracks WotC's revisions on its own
+(verified 2026-12-19: `is:gamechanger` returns exactly the 59 names the
+announcement lists). Only the category is mirrored locally, in
+`Core/Brackets/GameChangers.cs` — the predecessor of that file mirrored the
+*whole* list and had silently drifted by ten additions and four removals,
+including Mox Opal and Mana Drain.
 
 ### `maxBracket` is enforced in two passes
 

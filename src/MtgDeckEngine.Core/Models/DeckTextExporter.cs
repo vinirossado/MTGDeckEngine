@@ -7,9 +7,13 @@ namespace MtgDeckEngine.Core.Models;
 /// Renders a decklist in the plain "N Card Name" format that Moxfield,
 /// Archidekt, MTGGoldfish and MTGO's deck editor all import.
 ///
-/// The commander goes in a trailing block separated by a blank line — that is
-/// the convention those importers use to tell the command zone apart from the
-/// 99, and without it the commander is silently imported as a maindeck card.
+/// The commander goes under an explicit <c>Commander</c> header. A trailing
+/// block separated by a blank line is the other convention those importers
+/// accept, and it was what this wrote — but it does not survive a round trip
+/// through <see cref="DeckListParser"/>, which identifies the command zone by
+/// header alone. Exporting and re-importing a deck therefore demoted its
+/// commander to an ordinary card, which in turn emptied the commander slug,
+/// which in turn disabled every colour-identity filter downstream.
 /// </summary>
 public static class DeckTextExporter
 {
@@ -44,7 +48,7 @@ public static class DeckTextExporter
         }
 
         if (!string.IsNullOrWhiteSpace(commanderName))
-            sb.Append('\n').Append("1 ").Append(commanderName.Trim()).Append('\n');
+            sb.Append("\nCommander\n1 ").Append(commanderName.Trim()).Append('\n');
 
         return sb.ToString();
     }

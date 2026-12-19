@@ -26,13 +26,15 @@ public class DeckTextExporterTests
     }
 
     [Fact]
-    public void Commander_goes_in_a_trailing_block_after_a_blank_line()
+    public void Commander_goes_under_an_explicit_header()
     {
-        // The blank line is what tells Moxfield/Archidekt the last block is the
-        // command zone; without it the commander imports as a maindeck card.
+        // A blank line alone is enough for Moxfield and Archidekt, but not for
+        // our own parser, which identifies the command zone by header. Exporting
+        // and re-importing with the blank-line form demoted the commander to a
+        // maindeck card and emptied the deck's commander slug.
         var text = DeckTextExporter.ToText(["Sol Ring"], "Breya, Etherium Shaper");
 
-        Assert.Equal("1 Sol Ring\n\n1 Breya, Etherium Shaper\n", text);
+        Assert.Equal("1 Sol Ring\n\nCommander\n1 Breya, Etherium Shaper\n", text);
     }
 
     [Fact]
@@ -40,7 +42,7 @@ public class DeckTextExporterTests
     {
         var text = DeckTextExporter.ToText(["Sol Ring"]);
         Assert.Equal("1 Sol Ring\n", text);
-        Assert.DoesNotContain("\n\n", text);
+        Assert.DoesNotContain("Commander", text);
     }
 
     [Fact]
@@ -63,6 +65,6 @@ public class DeckTextExporterTests
 
         var text = DeckTextExporter.ToText(cards, "Breya, Etherium Shaper");
 
-        Assert.Equal("2 Island\n1 Sol Ring\n\n1 Breya, Etherium Shaper\n", text);
+        Assert.Equal("2 Island\n1 Sol Ring\n\nCommander\n1 Breya, Etherium Shaper\n", text);
     }
 }
