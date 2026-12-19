@@ -713,6 +713,43 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### A review sticks to the deck
+
+A verdict used to live exactly as long as one HTTP call. Answering twelve
+questions about a list and then asking for a fresh plan reinstated every card
+the review had removed, because the second request carried no verdicts — which
+is how a gate becomes a chore, and a chore gets skipped.
+
+`POST /api/decks/verify-candidates/apply` takes `savedDeckId` and stores the
+**accepted** verdicts on that deck; `POST /api/decks/upgrade` takes the same id
+and loads them. Only accepted ones are written: persisting a verdict that failed
+the evidence check would launder it, since the next load carries no record that
+its quote was never in the card. Stored verdicts are **re-checked on every
+load** rather than trusted from when they were written — an errata can
+invalidate a quote that was accurate at the time. A verdict sent inline beats a
+stored one about the same card, being the newer reading.
+
+**Verdicts are deck-scoped, never global** — the same rule as combos, for the
+same reason. Mox Amber taps for mana among legendary creatures you control: dead
+in the colourless Omarthis list, live in Xyris with six legendary creatures. The
+same card, the same quote, opposite answers. A verdict asserted about the card
+itself would claim one of them everywhere.
+
+**Triples, not a JSON blob on the deck.** A blob round-trips fine and answers
+nothing. "Which cards has any of my decks rejected, and for what" is a GROUP BY
+over `mtg:CardVerdict` nodes — and the first thing one real run raised was *why*
+six separate candidate lands all turned out to enter tapped. That is a query.
+
+**The review and the list have different lifetimes**, which is why a verdict
+node points *at* its deck (`mtg:inDeck`) instead of hanging off it. The deck's
+overwrite path deletes everything reachable from the deck node, and
+`build-and-save` rewrites the same id on every build — so a cascade there would
+wipe the review on the next build. `DeleteAsync` cascades explicitly, because a
+verdict naming a deck that no longer exists is unreachable.
+
+One verdict per deck per card: a second reading of the same card replaces the
+first. Twenty verdicts about nineteen cards store nineteen nodes.
+
 ### The primer is data, not decoration
 
 `POST /api/decks/primer` turns a decklist plus a written primer into something

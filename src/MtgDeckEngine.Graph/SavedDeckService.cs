@@ -19,7 +19,8 @@ namespace MtgDeckEngine.Graph;
 /// isolated means a future query that walks decks directly still cannot mistake
 /// a user's brew for a tournament result.
 /// </summary>
-public sealed class SavedDeckService(IGraphRepository repo) : ISavedDeckService
+public sealed class SavedDeckService(IGraphRepository repo, IDeckVerdictStore verdicts)
+    : ISavedDeckService
 {
     private static readonly Uri GraphUri = new(MtgVocab.SavedDecksGraphUri());
 
@@ -38,8 +39,13 @@ public sealed class SavedDeckService(IGraphRepository repo) : ISavedDeckService
         // Overwrite rather than mint: the caller's id is a live bookmark.
         // Delete first, because the triples are additive and a re-save would
         // otherwise leave the old card slots alongside the new ones.
+        //
+        // Deliberately the narrow delete, not DeleteAsync: a re-save replaces
+        // the list and must keep the review done on it. build-and-save rewrites
+        // the same id on every build, so cascading to verdicts here would wipe
+        // them on the next build and reinstate every card the review removed.
         if (!string.IsNullOrWhiteSpace(id))
-            await DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+            await DeleteDeckTriplesAsync(id, cancellationToken).ConfigureAwait(false);
         id ??= Guid.NewGuid().ToString("N");
         var savedAt = DateTimeOffset.UtcNow;
         var total = cards.Sum(c => c.PriceEur ?? 0m);
@@ -313,6 +319,20 @@ ORDER BY ?ordinal";
     {
         if (await GetAsync(id, cancellationToken).ConfigureAwait(false) is null) return false;
 
+        await DeleteDeckTriplesAsync(id, cancellationToken).ConfigureAwait(false);
+        // Verdict nodes point at the deck rather than hanging off it, so the
+        // statements above cannot reach them. Deleting the deck must, or they
+        // stay in the graph naming a deck that no longer exists.
+        await verdicts.DeleteForDeckAsync(id, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Everything reachable from the deck node: its slots, its bracket reasons
+    /// and its own triples. Not the review — see the two callers.
+    /// </summary>
+    private async Task DeleteDeckTriplesAsync(string id, CancellationToken cancellationToken)
+    {
         var deckUri = MtgVocab.SavedDeckUri(id);
         // Three independent statements rather than one pattern with two
         // OPTIONALs. That earlier form cross-multiplied the deck's own triples
@@ -335,7 +355,6 @@ WHERE  {{ GRAPH <{GraphUri}> {{ <{deckUri}> mtg:hasBracketReason ?reason . ?reas
 DELETE {{ GRAPH <{GraphUri}> {{ <{deckUri}> ?p ?o }} }}
 WHERE  {{ GRAPH <{GraphUri}> {{ <{deckUri}> ?p ?o }} }}";
         await repo.UpdateAsync(update, cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     private static string DefaultName(string slug, DateTimeOffset at)

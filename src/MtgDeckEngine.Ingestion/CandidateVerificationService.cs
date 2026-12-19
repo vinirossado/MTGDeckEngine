@@ -14,6 +14,7 @@ namespace MtgDeckEngine.Ingestion;
 /// </summary>
 public sealed class CandidateVerificationService(
     ScryfallBulkCache cache,
+    IDeckVerdictStore verdictStore,
     ILogger<CandidateVerificationService> logger) : ICandidateVerificationService
 {
     public async Task<CandidateVerificationPrompt> BuildPromptAsync(
@@ -59,6 +60,15 @@ public sealed class CandidateVerificationService(
         logger.LogInformation(
             "Verdicts: {Total} parsed, {Accepted} accepted, {Unanswered} unanswered, {NotAsked} off-topic",
             verdicts.Count, result.Accepted.Count, result.Unanswered.Count, result.NotAsked.Count);
+
+        if (!string.IsNullOrWhiteSpace(request.SavedDeckId))
+        {
+            var stored = await verdictStore
+                .SaveAsync(request.SavedDeckId, result.Accepted, cancellationToken)
+                .ConfigureAwait(false);
+            logger.LogInformation(
+                "Stored {Stored} verdict(s) on saved deck {Deck}", stored, request.SavedDeckId);
+        }
 
         return result;
     }

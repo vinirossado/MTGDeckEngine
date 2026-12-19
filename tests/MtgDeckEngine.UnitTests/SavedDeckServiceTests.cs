@@ -1,4 +1,5 @@
 using MtgDeckEngine.Core;
+using MtgDeckEngine.Core.Interfaces;
 using MtgDeckEngine.Core.Models;
 using MtgDeckEngine.Graph;
 using MtgDeckEngine.Graph.Repositories;
@@ -10,7 +11,13 @@ public class SavedDeckServiceTests
 {
     private const string Slug = "xyris-the-writhing-storm";
 
-    private static SavedDeckService NewService() => new(new InMemoryGraphRepository());
+    // The real store over the same repo, not a stub: deleting a deck must
+    // cascade to its verdict nodes, and a stub would let that regress silently.
+    private static SavedDeckService NewService(IGraphRepository? repo = null)
+    {
+        repo ??= new InMemoryGraphRepository();
+        return new SavedDeckService(repo, new DeckVerdictStore(repo));
+    }
 
     private static IReadOnlyList<CardRecommendation> Cards(int n = 3) =>
         Enumerable.Range(0, n)
@@ -127,7 +134,7 @@ public class SavedDeckServiceTests
         // the same query fully, so this test passed against the broken form
         // too. Catching that regression needs a Fuseki-backed integration test.
         var repo = new InMemoryGraphRepository();
-        var svc = new SavedDeckService(repo);
+        var svc = NewService(repo);
         var saved = await svc.SaveAsync("full", Slug, Cards(99), Bracket(), "notes", 250m);
 
         Assert.True(await svc.DeleteAsync(saved.Id));
@@ -213,5 +220,47 @@ public class SavedDeckServiceTests
         await svc.SaveAsync("v2", Slug, Cards(3), Bracket(), null, null, null, null, first.Id);
 
         Assert.Equal(3, (await svc.GetAsync(first.Id))!.Cards.Count);
+    }
+
+    // ---- the review and the list have different lifetimes ----
+
+    [Fact]
+    public async Task Re_saving_the_same_deck_keeps_the_review_done_on_it()
+    {
+        // build-and-save rewrites the same id on every build. If that cascaded
+        // to verdicts, the next build would reinstate every card the review had
+        // removed — which is the exact problem storing them was meant to fix.
+        var repo = new InMemoryGraphRepository();
+        var store = new DeckVerdictStore(repo);
+        var svc = new SavedDeckService(repo, store);
+
+        var saved = await svc.SaveAsync("v1", Slug, Cards(), Bracket(), null, null);
+        await store.SaveAsync(saved.Id, [new CandidateVerdict(
+            "Mox Jasper", false, 1, null, ["a Dragon"], "reject",
+            "Activate only if you control a Dragon")]);
+
+        await svc.SaveAsync("v2", Slug, Cards(5), Bracket(), null, null, id: saved.Id);
+
+        Assert.Equal("v2", (await svc.GetAsync(saved.Id))!.Name);
+        Assert.Single(await store.LoadAsync(saved.Id));
+    }
+
+    [Fact]
+    public async Task Deleting_the_deck_takes_its_review_with_it()
+    {
+        // Verdict nodes point at the deck rather than hanging off it, so the
+        // deck's own delete statements cannot reach them. Without an explicit
+        // cascade they would outlive the deck they name.
+        var repo = new InMemoryGraphRepository();
+        var store = new DeckVerdictStore(repo);
+        var svc = new SavedDeckService(repo, store);
+
+        var saved = await svc.SaveAsync("doomed", Slug, Cards(), Bracket(), null, null);
+        await store.SaveAsync(saved.Id, [new CandidateVerdict(
+            "Mox Jasper", false, 1, null, [], "reject",
+            "Activate only if you control a Dragon")]);
+
+        Assert.True(await svc.DeleteAsync(saved.Id));
+        Assert.Empty(await store.LoadAsync(saved.Id));
     }
 }

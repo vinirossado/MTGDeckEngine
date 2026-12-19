@@ -44,6 +44,7 @@ builder.Services.AddSingleton<IGraphRepository>(sp =>
         sp.GetRequiredService<ILogger<ValidatingGraphRepository>>()));
 builder.Services.AddSingleton<IDeckRecommendationService, DeckRecommendationService>();
 builder.Services.AddSingleton<IFormatService, FormatService>();
+builder.Services.AddSingleton<IDeckVerdictStore, DeckVerdictStore>();
 builder.Services.AddSingleton<ISavedDeckService, SavedDeckService>();
 builder.Services.AddSingleton<ICommanderDiscoveryService, CommanderDiscoveryService>();
 

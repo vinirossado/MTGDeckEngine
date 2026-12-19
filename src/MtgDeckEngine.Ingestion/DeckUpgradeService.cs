@@ -24,6 +24,7 @@ public sealed class DeckUpgradeService(
     ScryfallBulkCache cache,
     IBracketService brackets,
     IGraphRepository graph,
+    IDeckVerdictStore verdictStore,
     ILogger<DeckUpgradeService> logger) : IDeckUpgradeService
 {
     public async Task<DeckUpgradePlan> PlanAsync(
@@ -61,7 +62,8 @@ public sealed class DeckUpgradeService(
         var inDeck = facts.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var pool = BuildPool(request, identity, inDeck, cancellationToken);
-        var (verdicts, discarded) = ReadVerdicts(request, notes);
+        var (verdicts, discarded) = await ReadVerdictsAsync(request, notes, cancellationToken)
+            .ConfigureAwait(false);
         logger.LogInformation(
             "Deck upgrade: {Cards} cards, {Leaving} leaving, {Pool} candidates in pool, "
           + "{Verdicts} verdicts applied, {Discarded} discarded",
@@ -290,20 +292,35 @@ public sealed class DeckUpgradeService(
     /// name" rather than "off topic", and <c>Unanswered</c> is empty by
     /// construction — every key came from a verdict.
     /// </summary>
-    private (VerdictIndex Index, List<string> Discarded) ReadVerdicts(
-        DeckUpgradeRequest request, List<string> notes)
+    private async Task<(VerdictIndex Index, List<string> Discarded)> ReadVerdictsAsync(
+        DeckUpgradeRequest request, List<string> notes, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.VerdictsJson))
-            return (VerdictIndex.Empty, []);
-
-        var parsed = VerdictJson.Parse(request.VerdictsJson);
-        if (parsed.Count == 0)
-        {
+        var inline = VerdictJson.Parse(request.VerdictsJson);
+        if (inline.Count == 0 && !string.IsNullOrWhiteSpace(request.VerdictsJson))
             notes.Add(
-                "Verdicts were sent but none could be read from the payload, so every shortlist "
-              + "below is unreviewed. An unreadable answer changes nothing on purpose.");
-            return (VerdictIndex.Empty, []);
-        }
+                "Verdicts were sent but none could be read from the payload, so only stored ones "
+              + "apply below. An unreadable answer changes nothing on purpose.");
+
+        var stored = string.IsNullOrWhiteSpace(request.SavedDeckId)
+            ? []
+            : await verdictStore.LoadAsync(request.SavedDeckId, cancellationToken)
+                  .ConfigureAwait(false);
+
+        // Inline wins over stored for the same card: it is the newer reading,
+        // and the caller sent it in this request precisely to override.
+        var inlineCards = inline.Select(v => v.Card).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var parsed = inline
+            .Concat(stored.Where(v => !inlineCards.Contains(v.Card)))
+            .ToList();
+
+        if (parsed.Count == 0) return (VerdictIndex.Empty, []);
+
+        if (stored.Count > 0)
+            notes.Add(
+                $"{stored.Count} verdict(s) stored on saved deck {request.SavedDeckId} were loaded "
+              + $"and {inline.Count} sent with this request. Stored verdicts are re-checked against "
+              + "the card text on every load, not trusted from when they were written — an errata "
+              + "can invalidate a quote that was accurate at the time.");
 
         var oracles = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var v in parsed)

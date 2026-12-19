@@ -24,11 +24,18 @@ public sealed record CandidateVerificationPrompt(
 /// <param name="DeckList">The same list the prompt was built from.</param>
 /// <param name="Candidates">The same candidates.</param>
 /// <param name="VerdictsJson">The JSON answer, exactly as returned.</param>
+/// <param name="SavedDeckId">
+/// A saved deck to store the surviving verdicts against. Only the ones that
+/// passed the evidence check are written: persisting a failed verdict would
+/// launder it, since the next load has no record that its quote was never in
+/// the card.
+/// </param>
 public sealed record ApplyVerdictsRequest(
     string DeckList,
     IReadOnlyList<string> Candidates,
     string VerdictsJson,
-    string? CommanderSlug = null);
+    string? CommanderSlug = null,
+    string? SavedDeckId = null);
 
 /// <summary>
 /// Judgement about candidate cards, asked as a pasteable question and checked

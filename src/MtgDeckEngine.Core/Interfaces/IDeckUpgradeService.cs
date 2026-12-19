@@ -40,6 +40,15 @@ namespace MtgDeckEngine.Core.Interfaces;
 /// real oracle text here — a caller cannot skip the evidence check by sending
 /// verdicts straight to the ranker.
 /// </param>
+/// <param name="SavedDeckId">
+/// A saved deck whose stored verdicts should also apply. This is what makes a
+/// review cumulative: without it each call only knows the verdicts it was
+/// handed, so answering twelve questions and then asking for a fresh plan
+/// reinstated every card an earlier review had removed.
+///
+/// A verdict sent inline wins over a stored one about the same card — it is the
+/// newer reading.
+/// </param>
 public sealed record DeckUpgradeRequest(
     string DeckList,
     string? CommanderSlug = null,
@@ -49,7 +58,8 @@ public sealed record DeckUpgradeRequest(
     int SuggestionsPerCut = 4,
     string? Primer = null,
     int GeneralUpgrades = 0,
-    string? VerdictsJson = null);
+    string? VerdictsJson = null,
+    string? SavedDeckId = null);
 
 /// <summary>Everything known about one line of the submitted list.</summary>
 public sealed record DeckCardFact(
