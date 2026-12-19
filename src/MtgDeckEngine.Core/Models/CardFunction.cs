@@ -45,6 +45,18 @@ public enum CardFunction
     CardAdvantage = 1 << 10,
     /// <summary>Removes or answers a permanent.</summary>
     Interaction = 1 << 11,
+    /// <summary>
+    /// Refills every hand, not just yours.
+    ///
+    /// Separate from <see cref="CardAdvantage"/> because for a commander that
+    /// triggers on opponents drawing, this is the deck and plain card draw is
+    /// not. Without it Timetwister and Divination carry identical labels, and
+    /// the scorer offered a EUR 0.02 Divination for a EUR 4,311 Timetwister in
+    /// a Xyris list — the one card the archetype is named after.
+    /// </summary>
+    WheelEffect = 1 << 12,
+    /// <summary>Enters the battlefield tapped — a land's main drawback.</summary>
+    EntersTapped = 1 << 13,
 }
 
 public static class CardFunctions
@@ -78,6 +90,8 @@ public static class CardFunctions
         if (t.Contains("+1/+1 counter", StringComparison.Ordinal)) f |= CardFunction.CounterMatters;
         if (DrawPattern.IsMatch(t)) f |= CardFunction.CardAdvantage;
         if (InteractionPattern.IsMatch(t)) f |= CardFunction.Interaction;
+        if (WheelPattern.IsMatch(t)) f |= CardFunction.WheelEffect;
+        if (EntersTappedUnconditionally(t)) f |= CardFunction.EntersTapped;
 
         return f;
     }
@@ -209,6 +223,52 @@ public static class CardFunctions
         @"draws? (a|one|two|three|four|five|six|seven|x|that many) cards?"
       + @"|draws? cards equal to",
         RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether the card always enters tapped, as opposed to doing so only when
+    /// a condition is unmet.
+    ///
+    /// The flat substring is not enough. A shock land reads "you may pay 2 life.
+    /// If you don't, it enters tapped", a check land "unless you control a
+    /// Mountain", a fast land "unless you control two or fewer other lands" —
+    /// all of which contain the phrase and none of which deserve the penalty.
+    /// Reading only the sentence the phrase sits in keeps a neighbouring
+    /// condition from excusing an unconditional tapland.
+    /// </summary>
+    private static bool EntersTappedUnconditionally(string text)
+    {
+        foreach (var sentence in text.Split('.', '\n'))
+        {
+            if (!sentence.Contains("enters tapped", StringComparison.Ordinal)
+                && !sentence.Contains("enters the battlefield tapped", StringComparison.Ordinal))
+                continue;
+            if (ConditionalTapPattern.IsMatch(sentence)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static readonly Regex ConditionalTapPattern = new(
+        @"unless|if you don'?t|you may pay|if you do|choose not to",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// A wheel refills every hand. The wordings share almost nothing — "each
+    /// player discards their hand, then draws seven" (Wheel of Fortune), "each
+    /// player shuffles their hand and graveyard into their library, then draws
+    /// seven" (Timetwister), "draws cards equal to the greatest number a player
+    /// discarded" (Windfall) — so the match is on the "each player … draws"
+    /// shape rather than any one phrase.
+    ///
+    /// The role classifier has carried this pattern since the Xyris work; this
+    /// copy exists because the function labels were written later and did not
+    /// reuse it, which is exactly how Timetwister ended up indistinguishable
+    /// from Divination.
+    /// </summary>
+    private static readonly Regex WheelPattern = new(
+        @"each player (discards their hand|shuffles).{0,80}draws?"
+      + @"|draws? cards equal to the greatest number",
+        RegexOptions.Compiled | RegexOptions.Singleline);
 
     private static readonly Regex InteractionPattern = new(
         @"destroy (target|all|each)"

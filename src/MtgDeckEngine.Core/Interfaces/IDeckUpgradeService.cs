@@ -57,7 +57,9 @@ public sealed record DeckCardFact(
     bool IsCommanderBanned = false,
     bool IsGameChanger = false,
     GameChangerCategory? GameChangerCategory = null,
-    bool IsReserved = false);
+    bool IsReserved = false,
+    /// <summary>Colour identity as WUBRG letters; for a land, what it taps for.</summary>
+    IReadOnlyList<string>? ColorIdentity = null);
 
 /// <summary>A card offered in place of one being cut.</summary>
 public sealed record SwapCandidate(

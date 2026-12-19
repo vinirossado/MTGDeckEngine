@@ -9,7 +9,15 @@ public readonly record struct ScorableCard(
     CardFunction Functions,
     int ManaOutput,
     decimal? ManaValue,
-    decimal? PriceEur);
+    decimal? PriceEur,
+    /// <summary>
+    /// The card's colour identity, which for a land is what it taps for.
+    ///
+    /// Without it a Temur deck was offered a {U}{R} tapland in place of a
+    /// {G}{U} dual: both are "a land that makes two colours", the labels tied,
+    /// and the price term broke the tie toward the cheaper card.
+    /// </summary>
+    IReadOnlySet<string>? ColorIdentity = null);
 
 /// <summary>
 /// Ranks replacement candidates against the specific card leaving the slot.
@@ -30,7 +38,15 @@ public static class UpgradeScorer
     private const double RoleWeight = 1.5;
     private const double OutputWeight = 2.0;
     private const double DeckFitWeight = 1.0;
-    private const double PriceWeight = 0.5;
+    // Deliberately the smallest weight. It is a tiebreak between cards that are
+    // otherwise comparable, never a reason to prefer one — when the other terms
+    // failed to discriminate it was this that chose, and it always chooses the
+    // cheapest thing in the catalogue.
+    private const double PriceWeight = 0.3;
+    // Colour coverage, for anything whose job includes producing mana.
+    private const double ColorWeight = 2.5;
+    // A land that enters tapped replacing one that did not.
+    private const double TappedPenalty = 1.0;
     private const double DeployPenalty = 1.5;
     // Curve distance. Weighted high enough to matter: a nine-mana Eldrazi and a
     // two-mana rock can share every function label, and at 0.4 the shared labels
@@ -100,6 +116,28 @@ public static class UpgradeScorer
             score -= ManaValueWeight * Math.Min(gap / 6.0, 1.0);
             if (gap >= 4)
                 rationale.Add($"costs {cmv:0} against {lmv:0} — a different point on the curve");
+        }
+
+        // Colour coverage: how much of what the outgoing card produced the
+        // candidate still produces. Only meaningful when the card leaving made
+        // coloured mana at all — a colourless deck's lands all score 1 here and
+        // the term drops out, which is why it never surfaced before.
+        if (leaving.ColorIdentity is { Count: > 0 } wanted)
+        {
+            var have = candidate.ColorIdentity ?? new HashSet<string>();
+            var covered = wanted.Count(c => have.Contains(c)) / (double)wanted.Count;
+            score += ColorWeight * covered;
+            if (covered < 1)
+                rationale.Add(covered == 0
+                    ? $"produces none of {leaving.Name}'s colours"
+                    : $"covers {covered:P0} of {leaving.Name}'s colours");
+        }
+
+        if (candidate.Functions.HasFlag(CardFunction.EntersTapped)
+            && !leaving.Functions.HasFlag(CardFunction.EntersTapped))
+        {
+            score -= TappedPenalty;
+            rationale.Add("enters tapped where the card it replaces did not");
         }
 
         if (priceCap > 0 && candidate.PriceEur is { } price)

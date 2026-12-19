@@ -123,7 +123,8 @@ public sealed class DeckUpgradeService(
             IsCommanderBanned: dto.IsCommanderBanned,
             IsGameChanger:     dto.IsGameChanger,
             GameChangerCategory: GameChangers.CategoryOf(dto.Name),
-            IsReserved:        dto.IsReserved);
+            IsReserved:        dto.IsReserved,
+            ColorIdentity:     dto.ColorIdentity);
     }
 
     /// <summary>
@@ -246,7 +247,8 @@ public sealed class DeckUpgradeService(
     }
 
     private static ScorableCard Scorable(DeckCardFact f) => new(
-        f.Name, f.Role, f.Functions, CardFunctions.ManaOutput(f.OracleText), f.ManaValue, f.PriceEur);
+        f.Name, f.Role, f.Functions, CardFunctions.ManaOutput(f.OracleText), f.ManaValue, f.PriceEur,
+        f.ColorIdentity?.ToHashSet(StringComparer.OrdinalIgnoreCase));
 
     private static string CutReason(DeckCardFact f, DeckUpgradeRequest request, bool isBanned)
     {
