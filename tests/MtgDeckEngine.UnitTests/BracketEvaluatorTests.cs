@@ -12,7 +12,7 @@ public class BracketEvaluatorTests
         var b = BracketEvaluator.Evaluate(deck);
 
         Assert.Equal(2, b.Level);
-        Assert.Equal("Core", b.Label);
+        Assert.Equal("Battlecruiser", b.Label);
         Assert.Equal(0, b.GameChangerCount);
         Assert.False(b.HasMassLandDenial);
         Assert.True(b.IsEstimate);
@@ -40,13 +40,50 @@ public class BracketEvaluatorTests
     }
 
     [Fact]
-    public void Mass_land_denial_forces_at_least_bracket_4()
+    public void Fast_mana_game_changers_are_recognised_by_category()
     {
+        // Three Game Changers is inside the Bracket 3 allowance, but Mana Vault
+        // is Permanent Fast Mana and Bracket 3 allows none — so the categories,
+        // not the count, are what move this list.
+        var deck = new[] { "Rhystic Study", "Demonic Tutor", "Mana Vault" };
+        var b = BracketEvaluator.Evaluate(deck);
+
+        Assert.Equal(3, b.GameChangerCount);
+        Assert.Equal(4, b.Level);
+        Assert.Contains(b.Reasons, r => r.Contains("Permanent Fast Mana", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Mass_land_denial_forces_bracket_five()
+    {
+        // Bracket 4 forbids mass land denial since the December 2026 revision,
+        // so the only bracket above it is 5.
         var deck = new[] { "Armageddon", "Llanowar Elves", "Plains" };
         var b = BracketEvaluator.Evaluate(deck);
 
-        Assert.True(b.Level >= 4);
+        Assert.Equal(5, b.Level);
         Assert.True(b.HasMassLandDenial);
+    }
+
+    [Fact]
+    public void Cards_dropped_from_the_game_changers_list_no_longer_count()
+    {
+        // Coalition Victory and Panoptic Mirror were removed from the list; the
+        // old hand-maintained copy in this project still carried both.
+        var deck = new[] { "Coalition Victory", "Panoptic Mirror", "Forest" };
+        var b = BracketEvaluator.Evaluate(deck);
+
+        Assert.Equal(0, b.GameChangerCount);
+    }
+
+    [Fact]
+    public void Cards_added_to_the_game_changers_list_do_count()
+    {
+        // Added over 2025-2026 and absent from the old copy.
+        var deck = new[] { "Mox Opal", "Entomb", "Mana Drain", "Griselbrand" };
+        var b = BracketEvaluator.Evaluate(deck);
+
+        Assert.Equal(4, b.GameChangerCount);
     }
 
     [Fact]

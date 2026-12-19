@@ -102,7 +102,18 @@ public sealed class CommanderSpellbookClient(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var mld = r.Cards.Any(c => c.MassLandDenial);
-        var extraTurns = r.Cards.Any(c => c.ExtraTurn);
+        var extraTurnCards = r.Cards
+            .Where(c => c.ExtraTurn && c.Card?.Name is not null)
+            .Select(c => c.Card!.Name!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var extraTurns = extraTurnCards.Count > 0;
+
+        // Spellbook flags Game Changer membership but not WotC's category, and
+        // the Permanent Fast Mana count is its own limit at brackets 3 and 4.
+        var fastManaGameChangers = gameChangers
+            .Where(GameChangers.IsPermanentFastMana)
+            .ToList();
 
         var twoCardCombos = r.Combos
             .Where(c => c.DefinitelyTwoCard && c.Relevant)
@@ -117,24 +128,32 @@ public sealed class CommanderSpellbookClient(
             .Where(names => names.Count > 0)
             .ToList();
 
-        var earlyCombos = twoCardCombos.Count(c => c.Speed >= BracketRules.EarlyComboSpeed);
-        var lateCombos  = twoCardCombos.Count - earlyCombos;
-
         var (level, label) = BracketRules.Evaluate(new BracketRules.Signals(
-            GameChangerCount:   gameChangers.Count,
-            HasMassLandDenial:  mld,
-            HasExtraTurns:      extraTurns,
-            EarlyTwoCardCombos: earlyCombos,
-            LateTwoCardCombos:  lateCombos,
-            HasBannedCards:     banned.Count > 0));
+            GameChangerCount:         gameChangers.Count,
+            HasMassLandDenial:        mld,
+            HasExtraTurns:            extraTurns,
+            TwoCardCombos:            twoCardCombos.Count,
+            HasBannedCards:           banned.Count > 0,
+            FastManaGameChangerCount: fastManaGameChangers.Count,
+            ExtraTurnCount:           extraTurnCards.Count));
 
         var reasons = new List<string>();
         if (banned.Count > 0)
             reasons.Add($"Banned in Commander: {string.Join(", ", banned)}.");
         if (gameChangers.Count > 0)
-            reasons.Add(gameChangers.Count > 3
-                ? $"{gameChangers.Count} Game Changers (more than 3 requires Bracket 4): {string.Join(", ", gameChangers)}."
-                : $"{gameChangers.Count} Game Changer(s), within the 3 allowed at Bracket 3: {string.Join(", ", gameChangers)}.");
+        {
+            reasons.Add(gameChangers.Count > BracketRules.Bracket4MaxGameChangers
+                ? $"{gameChangers.Count} Game Changers — more than the {BracketRules.Bracket4MaxGameChangers} Bracket 4 allows, so Bracket 5: {string.Join(", ", gameChangers)}."
+                : gameChangers.Count > BracketRules.Bracket3MaxGameChangers
+                    ? $"{gameChangers.Count} Game Changers — more than the {BracketRules.Bracket3MaxGameChangers} Bracket 3 allows: {string.Join(", ", gameChangers)}."
+                    : $"{gameChangers.Count} Game Changer(s), within the {BracketRules.Bracket3MaxGameChangers} allowed at Bracket 3: {string.Join(", ", gameChangers)}.");
+
+            if (fastManaGameChangers.Count > 0)
+                reasons.Add(
+                    $"{fastManaGameChangers.Count} of them are Permanent Fast Mana — Bracket 3 allows none and "
+                  + $"Bracket 4 allows {BracketRules.Bracket4MaxFastManaGameChangers}: "
+                  + $"{string.Join(", ", fastManaGameChangers)}.");
+        }
         if (twoCardCombos.Count > 0)
         {
             var samples = twoCardCombos
@@ -143,16 +162,22 @@ public sealed class CommanderSpellbookClient(
                     .Select(u => u.Card?.Name)
                     .Where(n => n is not null) ?? []))
                 .Where(s => s.Length > 0);
-            reasons.Add(earlyCombos > 0
-                ? $"{earlyCombos} early two-card infinite combo(s), which Bracket 3 does not allow: {string.Join("; ", samples)}."
-                : $"{lateCombos} late-game two-card combo(s), permitted at Bracket 3: {string.Join("; ", samples)}.");
+            // Combo speed no longer grades anything: since December 2026,
+            // Bracket 3 permits no two-card combo at any speed. Speed is still
+            // reported, because how fast a combo assembles is what the pilot
+            // actually needs to know.
+            reasons.Add(
+                $"{twoCardCombos.Count} two-card infinite combo(s), which Bracket 3 does not allow "
+              + $"at any speed: {string.Join("; ", samples)}.");
         }
-        if (mld) reasons.Add("Contains mass land denial, which requires Bracket 4.");
-        if (extraTurns) reasons.Add("Contains extra-turn effects.");
+        if (mld) reasons.Add("Contains mass land denial, forbidden through Bracket 4 — forces Bracket 5.");
+        if (extraTurnCards.Count > BracketRules.MaxFlatExtraTurnEffects)
+            reasons.Add($"{extraTurnCards.Count} extra-turn effects: {string.Join(", ", extraTurnCards)}.");
+        else if (extraTurns)
+            reasons.Add("Contains one extra-turn effect.");
         if (reasons.Count == 0)
             reasons.Add("No Game Changers, combos, mass land denial or extra turns found.");
-        if (level >= BracketRules.MaxDerivable)
-            reasons.Add(BracketRules.CeilingNote);
+        reasons.Add(BracketRules.FloorNote);
 
         return new DeckBracket(
             Level:             level,
@@ -166,6 +191,65 @@ public sealed class CommanderSpellbookClient(
             // the local evaluator this is not a floor-only guess.
             IsEstimate:        false,
             TwoCardCombos:     comboParticipants);
+    }
+
+    /// <summary>
+    /// Combos a card pool contains, and combos it is missing cards for.
+    ///
+    /// Distinct from <see cref="EstimateBracketAsync"/>, which only reports what
+    /// the list already assembles. The gap is the useful half for a builder:
+    /// knowing that one card would unlock twelve infinite-mana lines is a
+    /// different fact from knowing the deck currently has two.
+    ///
+    /// Returns null on any failure. Combo data enriches an ingest; it must never
+    /// be able to fail one.
+    /// </summary>
+    public async Task<SpellbookFindCombosResults?> FindMyCombosAsync(
+        string commanderName,
+        IReadOnlyCollection<string> cardNames,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new SpellbookBracketRequest
+        {
+            Commanders = [new SpellbookCardRef { Card = commanderName, Quantity = 1 }],
+            Main = cardNames
+                .Where(n => !IsBasicLand(n))
+                .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new SpellbookCardRef { Card = g.Key, Quantity = 1 })
+                .ToList(),
+        };
+
+        try
+        {
+            using var http = httpFactory.CreateClient(HttpClientName);
+            using var resp = await http
+                .PostAsJsonAsync("find-my-combos", request, Json, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogWarning(
+                    "Commander Spellbook find-my-combos returned {Status} for {Commander}",
+                    (int)resp.StatusCode, commanderName);
+                return null;
+            }
+
+            var body = await resp.Content
+                .ReadFromJsonAsync<SpellbookFindCombosResponse>(Json, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (body?.Results is null) return null;
+
+            logger.LogInformation(
+                "Commander Spellbook: {Included} combos in pool, {Almost} missing cards, for {Commander}",
+                body.Results.Included.Count, body.Results.AlmostIncluded.Count, commanderName);
+            return body.Results;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogWarning(ex, "Commander Spellbook find-my-combos failed for {Commander}", commanderName);
+            return null;
+        }
     }
 
     private static bool IsBasicLand(string name) => name is

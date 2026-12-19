@@ -185,10 +185,39 @@ public class BudgetBracketAndWinRateTests
     }
 
     [Fact]
-    public void Bracket_4_and_above_are_unconstrained()
+    public void Only_bracket_five_is_unconstrained()
     {
-        Assert.True(BracketConstraint.For(4).IsUnconstrained);
+        // Bracket 4 used to impose nothing. Since the December 2026 revision it
+        // caps Game Changers at six (three of them fast mana) and forbids mass
+        // land denial, so treating it as free let a build overshoot into 5 while
+        // reporting the cap honoured.
         Assert.True(BracketConstraint.For(5).IsUnconstrained);
+        Assert.False(BracketConstraint.For(4).IsUnconstrained);
         Assert.False(BracketConstraint.For(3).IsUnconstrained);
+    }
+
+    [Fact]
+    public void Bracket_four_caps_game_changers_and_fast_mana()
+    {
+        var c = BracketConstraint.For(4);
+
+        Assert.Equal(6, c.MaxGameChangers);
+        Assert.Equal(3, c.MaxFastManaGameChangers);
+        Assert.False(c.AllowMassLandDenial);
+        Assert.True(c.AllowTwoCardCombos);
+    }
+
+    [Fact]
+    public void Bracket_three_forbids_fast_mana_game_changers_outright()
+    {
+        var c = BracketConstraint.For(3);
+
+        Assert.Equal(3, c.MaxGameChangers);
+        Assert.Equal(0, c.MaxFastManaGameChangers);
+        Assert.False(c.AllowTwoCardCombos);
+        // A zero category cap has to ban the card, not merely cap the count —
+        // otherwise the builder draws it and the bracket repair pays for it.
+        Assert.True(c.IsBanned("Mana Vault"));
+        Assert.False(c.IsBanned("Rhystic Study"));
     }
 }

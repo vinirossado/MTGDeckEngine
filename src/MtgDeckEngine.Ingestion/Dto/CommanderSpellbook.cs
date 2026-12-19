@@ -66,3 +66,57 @@ public sealed class SpellbookComboUse
 {
     [JsonPropertyName("card")] public SpellbookCardInfo? Card { get; set; }
 }
+
+// ---- find-my-combos ----
+//
+// A different endpoint and a different shape from estimate-bracket. It answers
+// "which combos does this card pool contain, and which is it one card away
+// from" — the second half being the one a deck builder actually wants, because
+// it names the single card that would unlock a line.
+
+public sealed class SpellbookFindCombosResponse
+{
+    [JsonPropertyName("results")] public SpellbookFindCombosResults? Results { get; set; }
+}
+
+public sealed class SpellbookFindCombosResults
+{
+    /// <summary>Combos every piece of which is already in the pool.</summary>
+    [JsonPropertyName("included")] public List<SpellbookVariant> Included { get; set; } = new();
+
+    /// <summary>
+    /// Combos missing at least one card. Spellbook does not promise exactly one
+    /// is missing, so callers that want "one card away" must count the gap
+    /// themselves against their own pool.
+    /// </summary>
+    [JsonPropertyName("almostIncluded")] public List<SpellbookVariant> AlmostIncluded { get; set; } = new();
+}
+
+public sealed class SpellbookVariant
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+    [JsonPropertyName("uses")] public List<SpellbookComboUse> Uses { get; set; } = new();
+    [JsonPropertyName("produces")] public List<SpellbookProduces> Produces { get; set; } = new();
+    [JsonPropertyName("identity")] public string? Identity { get; set; }
+    [JsonPropertyName("popularity")] public int? Popularity { get; set; }
+    [JsonPropertyName("bracketTag")] public string? BracketTag { get; set; }
+    [JsonPropertyName("description")] public string? Description { get; set; }
+    [JsonPropertyName("notablePrerequisites")] public string? NotablePrerequisites { get; set; }
+
+    public IEnumerable<string> CardNames =>
+        Uses.Select(u => u.Card?.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!);
+
+    public IEnumerable<string> FeatureNames =>
+        Produces.Select(p => p.Feature?.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!);
+}
+
+public sealed class SpellbookProduces
+{
+    [JsonPropertyName("feature")] public SpellbookFeature? Feature { get; set; }
+}
+
+public sealed class SpellbookFeature
+{
+    [JsonPropertyName("id")] public int Id { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+}

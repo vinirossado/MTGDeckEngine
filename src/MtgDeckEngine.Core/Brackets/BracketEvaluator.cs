@@ -4,44 +4,21 @@ namespace MtgDeckEngine.Core.Brackets;
 
 /// <summary>
 /// Estimates a deck's Commander Bracket (1–5) from card names alone, using the
-/// deterministic rules of WotC's bracket system that we can evaluate without a
-/// combo database: the Game Changers list, mass land denial, and extra-turn
-/// spells.
+/// deterministic parts of WotC's bracket system: Game Changer membership and
+/// category, mass land denial, and extra-turn spells.
 ///
-/// LIMITATION: two-card infinite combos (a real Bracket-4 trigger) are NOT
-/// detected — that needs a combo DB such as Commander Spellbook. The result is
-/// therefore a floor/estimate, surfaced as <see cref="DeckBracket.IsEstimate"/>.
+/// LIMITATION: two-card infinite combos — an outright Bracket 4 trigger since
+/// the December 2026 revision — are NOT detected here. That needs a combo
+/// database such as Commander Spellbook. The result is therefore a floor,
+/// surfaced as <see cref="DeckBracket.IsEstimate"/>.
 ///
-/// The name lists below are curated and must be refreshed when WotC updates the
-/// official lists (Game Changers currently ~53 cards).
+/// Game Changer membership and category come from <see cref="GameChangers"/>,
+/// which mirrors only what Scryfall does not publish. The full hand-maintained
+/// copy that used to live in this file had gone stale by ten additions and four
+/// removals.
 /// </summary>
 public static class BracketEvaluator
 {
-    // Official Game Changers list (curated). Banned in brackets 1–2, limited to
-    // 3 in bracket 3, unlimited in 4–5. Keep in sync with WotC's published list.
-    public static readonly IReadOnlySet<string> GameChangers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        // White
-        "Drannith Magistrate", "Enlightened Tutor", "Serra's Sanctum", "Smothering Tithe", "Trouble in Pairs",
-        // Blue
-        "Cyclonic Rift", "Expropriate", "Fierce Guardianship", "Force of Will", "Intuition",
-        "Mystical Tutor", "Rhystic Study", "Thassa's Oracle", "Urza, Lord High Artificer",
-        // Black
-        "Ad Nauseam", "Bolas's Citadel", "Demonic Tutor", "Imperial Seal", "Necropotence",
-        "Opposition Agent", "Tergrid, God of Fright", "Vampiric Tutor",
-        // Red
-        "Jeska's Will", "Underworld Breach", "Gamble",
-        // Green
-        "Food Chain", "Gaea's Cradle", "Survival of the Fittest", "Vorinclex, Voice of Hunger",
-        // Multicolour
-        "Aura Shards", "Coalition Victory", "Grand Arbiter Augustin IV", "Kinnan, Bonder Prodigy",
-        "Notion Thief", "Winota, Joiner of Forces", "Yuriko, the Tiger's Shadow",
-        // Colourless / artifact / land
-        "Ancient Tomb", "Chrome Mox", "Glacial Chasm", "Grim Monolith", "Lion's Eye Diamond",
-        "Mana Vault", "Mishra's Workshop", "Mox Diamond", "Panoptic Mirror", "The One Ring",
-        "The Tabernacle at Pendrell Vale", "Trinisphere",
-    };
-
     // Mass land denial — presence forces at least Bracket 4.
     public static readonly IReadOnlySet<string> MassLandDenial = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -58,9 +35,6 @@ public static class BracketEvaluator
         "Time Walk", "Timestream Navigator", "Expropriate",
     };
 
-    private static readonly string[] Labels =
-        { "", "Exhibition", "Core", "Upgraded", "Optimized", "cEDH" };
-
     /// <summary>Normalise a card name for matching: trim and take the front face
     /// of split/MDFC cards (except where the full "A // B" name is itself listed).</summary>
     private static string FrontFace(string name)
@@ -73,6 +47,7 @@ public static class BracketEvaluator
     public static DeckBracket Evaluate(IEnumerable<string> cardNames)
     {
         var gameChangers = new List<string>();
+        var fastMana = new List<string>();
         var hasMld = false;
         var extraTurns = 0;
 
@@ -82,52 +57,60 @@ public static class BracketEvaluator
             var name = raw.Trim();
             var front = FrontFace(name);
 
-            // Match either the full printed name (handles "Boom // Bust") or the front face.
-            if (GameChangers.Contains(name) || GameChangers.Contains(front))
+            if (GameChangers.CategoryOf(name) is { } category)
+            {
                 gameChangers.Add(name);
+                if (category == GameChangerCategory.PermanentFastMana) fastMana.Add(name);
+            }
+
+            // Match either the full printed name (handles "Boom // Bust") or the
+            // front face.
             if (MassLandDenial.Contains(name) || MassLandDenial.Contains(front))
                 hasMld = true;
             if (ExtraTurnSpells.Contains(name) || ExtraTurnSpells.Contains(front))
                 extraTurns++;
         }
 
-        var reasons = new List<string>();
-        var level = 2; // Baseline "Core"; we can't detect the ultra-casual Bracket 1.
+        var (level, label) = BracketRules.Evaluate(new BracketRules.Signals(
+            GameChangerCount:         gameChangers.Count,
+            HasMassLandDenial:        hasMld,
+            HasExtraTurns:            extraTurns > 0,
+            TwoCardCombos:            0,   // not detectable without a combo DB
+            HasBannedCards:           false,
+            FastManaGameChangerCount: fastMana.Count,
+            ExtraTurnCount:           extraTurns));
 
-        var gcCount = gameChangers.Count;
-        if (gcCount > 0)
+        var reasons = new List<string>();
+
+        if (gameChangers.Count > 0)
         {
-            var floor = gcCount > 3 ? 4 : 3;
-            level = Math.Max(level, floor);
-            reasons.Add(gcCount > 3
-                ? $"{gcCount} Game Changers (>3 forces Bracket 4+): {string.Join(", ", gameChangers)}"
-                : $"{gcCount} Game Changer(s) (Bracket 3+): {string.Join(", ", gameChangers)}");
+            reasons.Add($"{gameChangers.Count} Game Changer(s): {string.Join(", ", gameChangers)}.");
+            if (fastMana.Count > 0)
+                reasons.Add(
+                    $"{fastMana.Count} of them are Permanent Fast Mana, which Bracket 3 allows none of "
+                  + $"and Bracket 4 allows {BracketRules.Bracket4MaxFastManaGameChangers} of: "
+                  + $"{string.Join(", ", fastMana)}.");
         }
 
         if (hasMld)
-        {
-            level = Math.Max(level, 4);
-            reasons.Add("Mass land denial present — forces Bracket 4 minimum.");
-        }
+            reasons.Add(
+                "Mass land denial is forbidden through Bracket 4, so it forces Bracket 5.");
 
-        if (extraTurns > 0)
-        {
-            // A lone extra-turn spell nudges to Upgraded; several suggest a turns
-            // chain, which belongs in Optimized.
-            level = Math.Max(level, extraTurns >= 3 ? 4 : 3);
-            reasons.Add($"{extraTurns} extra-turn spell(s) detected.");
-        }
+        if (extraTurns > BracketRules.MaxFlatExtraTurnEffects)
+            reasons.Add($"{extraTurns} extra-turn spells — more than the one a deck below Bracket 4 may run.");
+        else if (extraTurns > 0)
+            reasons.Add($"{extraTurns} extra-turn spell.");
 
         if (reasons.Count == 0)
             reasons.Add("No Game Changers, mass land denial, or extra-turn spells detected.");
 
         reasons.Add("Estimate only: two-card infinite combos are not detected (no combo database).");
+        reasons.Add(BracketRules.FloorNote);
 
-        level = Math.Clamp(level, 1, 5);
         return new DeckBracket(
             Level:             level,
-            Label:             Labels[level],
-            GameChangerCount:  gcCount,
+            Label:             label,
+            GameChangerCount:  gameChangers.Count,
             GameChangersFound: gameChangers,
             HasMassLandDenial: hasMld,
             HasExtraTurns:     extraTurns > 0,

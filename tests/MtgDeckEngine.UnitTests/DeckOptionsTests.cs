@@ -24,7 +24,7 @@ public class DeckOptionsTests
         {
             var gc = cardNames.Count(n => n.StartsWith("GameChanger", StringComparison.Ordinal));
             var (level, label) = BracketRules.Evaluate(
-                new BracketRules.Signals(gc, false, false, 0, 0, false));
+                new BracketRules.Signals(gc, false, false, 0, false));
             return Task.FromResult(new DeckBracket(
                 level, label, gc, [], false, false, [], IsEstimate: false, TwoCardCombos: []));
         }
