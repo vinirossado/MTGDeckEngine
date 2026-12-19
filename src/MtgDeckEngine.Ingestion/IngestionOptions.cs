@@ -14,7 +14,18 @@ public sealed class IngestionOptions
     public int ScryfallDelayMs { get; set; } = 100;
 
     /// <summary>Max cards to resolve per commander (cap for Phase 1).</summary>
-    public int MaxCardsPerCommander { get; set; } = 250;
+    /// <summary>
+    /// How many of EDHREC's cards to ingest per commander, highest inclusion
+    /// first.
+    ///
+    /// 400 rather than 250 because EDHREC's pages run past 250 for anything
+    /// popular — Xyris 297, Kefka 295, Atraxa 288 — and the tail was being
+    /// discarded. It matters more than it looks: the pool is also what Commander
+    /// Spellbook is asked to find combos in, so a truncated pool silently loses
+    /// combos. Niche commanders have fewer cards than this and are unaffected
+    /// (Omarthis has 251 in total).
+    /// </summary>
+    public int MaxCardsPerCommander { get; set; } = 400;
 
     /// <summary>Enable EDHTop16 tournament data ingestion (Phase 2).</summary>
     public bool EnableEdhTop16 { get; set; } = true;

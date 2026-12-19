@@ -110,3 +110,28 @@ mtg:hasTournamentTopCutCount  a owl:DatatypeProperty ; rdfs:domain mtg:Commander
 mtg:hasTournamentWinRate      a owl:DatatypeProperty ; rdfs:domain mtg:Commander ; rdfs:range xsd:decimal .
 mtg:hasTournamentConversionRate a owl:DatatypeProperty ; rdfs:domain mtg:Commander ; rdfs:range xsd:decimal .
 mtg:hasMetaShare              a owl:DatatypeProperty ; rdfs:domain mtg:Commander ; rdfs:range xsd:decimal .
+
+#################################################################
+# Combos — Commander Spellbook, scoped to a commander's context
+#################################################################
+
+mtg:Combo        a owl:Class .   # A named interaction between two or more cards
+mtg:ComboFeature a owl:Class .   # What a combo produces ("Infinite colorless mana")
+
+mtg:usesCard          a owl:ObjectProperty   ; rdfs:domain mtg:Combo ; rdfs:range mtg:Card .
+# The printed name, kept alongside usesCard so a combo reaching a card we have
+# not ingested still records which card it needs. That gap is the whole point of
+# the "almost included" half of the data.
+mtg:usesCardNamed     a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:string .
+mtg:produces          a owl:ObjectProperty   ; rdfs:domain mtg:Combo ; rdfs:range mtg:ComboFeature .
+mtg:hasSourceId       a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:string .
+mtg:hasPrerequisites  a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:string .
+mtg:hasPopularity     a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:integer .
+mtg:hasCardCount      a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:integer .
+# How many pieces the pool lacks. 0 means assembled; 1 is the interesting case —
+# a single card away from a line the deck can already almost play.
+mtg:hasMissingCardCount a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:integer .
+# Which piece is missing, not just how many. Answering "what one card unlocks
+# this line" from the count alone would mean re-deriving the pool at query time,
+# and the graph does not hold the pool.
+mtg:missingCardNamed  a owl:DatatypeProperty ; rdfs:domain mtg:Combo ; rdfs:range xsd:string .

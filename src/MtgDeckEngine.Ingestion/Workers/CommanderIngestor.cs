@@ -20,6 +20,7 @@ public sealed class CommanderIngestor(
     EdhrecClient edhrec,
     ScryfallClient scryfall,
     ScryfallBulkCache scryfallCache,
+    CommanderSpellbookClient spellbook,
     IGraphRepository repo,
     ILogger<CommanderIngestor> logger) : IIngestorService
 {
@@ -106,6 +107,7 @@ public sealed class CommanderIngestor(
 
         var contextGraph = new RdfGraph();
         EdhrecToRdfMapper.AssertEntries(contextGraph, entries, nameToOracleId);
+        await AssertCombosAsync(contextGraph, slug, nameToOracleId, ct).ConfigureAwait(false);
         var contextUri = new Uri(MtgVocab.CommanderContextUri(slug));
 
         // Snapshot semantics: EDHREC inclusion %, synergy, etc. drift with
@@ -118,6 +120,48 @@ public sealed class CommanderIngestor(
         logger.LogInformation(
             "Wrote {GlobalTriples} global + {CtxTriples} commander-scoped triples for {Slug}",
             globalGraph.Triples.Count, contextGraph.Triples.Count, slug);
+    }
+
+    /// <summary>
+    /// Ask Commander Spellbook which combos this commander's card pool contains,
+    /// and which it is missing cards for, and write both into the context graph.
+    ///
+    /// The pool is EDHREC's top cards for the commander, so what comes back is
+    /// "combos this archetype can reach" rather than combos in the abstract —
+    /// which is why it belongs in the commander-scoped graph and not the default
+    /// one.
+    ///
+    /// Failure here is logged and swallowed. Combos enrich a commander; EDHREC
+    /// data and the card triples are what the ingest exists for, and losing an
+    /// optional enrichment must not cost them.
+    /// </summary>
+    private async Task AssertCombosAsync(
+        IGraph contextGraph,
+        string slug,
+        IReadOnlyDictionary<string, string> nameToOracleId,
+        CancellationToken ct)
+    {
+        if (!scryfallCache.TryGetBySlug(slug, out var commanderCard))
+        {
+            logger.LogDebug("No commander card for {Slug}; skipping combo lookup", slug);
+            return;
+        }
+
+        var pool = nameToOracleId.Keys.ToList();
+        if (pool.Count == 0) return;
+
+        var results = await spellbook
+            .FindMyCombosAsync(commanderCard.Name, pool, ct)
+            .ConfigureAwait(false);
+        if (results is null) return;
+
+        var written = SpellbookToRdfMapper.AssertCombos(
+            contextGraph, results, nameToOracleId,
+            pool.ToHashSet(StringComparer.OrdinalIgnoreCase));
+
+        logger.LogInformation(
+            "Spellbook: wrote {Written} combos for {Slug} ({Included} assembled, {Almost} incomplete)",
+            written, slug, results.Included.Count, results.AlmostIncluded.Count);
     }
 
     // EDHREC slug → display name; coarse but works for the seed Phase 1 commanders.

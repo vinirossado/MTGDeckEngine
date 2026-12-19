@@ -19,6 +19,12 @@ public static class MtgVocab
     public static string CategoryUri(string slug) => $"{Namespace}category/{slug}";
     public static string CommanderContextUri(string slug) => $"{Namespace}context/{slug}";
 
+    /// <summary>A Commander Spellbook combo, keyed by their own variant id.</summary>
+    public static string ComboUri(string sourceId) => $"{Namespace}combo/commanderspellbook/{sourceId}";
+
+    /// <summary>What a combo produces — "Infinite colorless mana" and friends.</summary>
+    public static string ComboFeatureUri(string slug) => $"{Namespace}combo-feature/{slug}";
+
     /// <summary>A deck the user explicitly saved, as opposed to one ingested
     /// from a tournament source.</summary>
     public static string SavedDeckUri(string id) => $"{Namespace}deck/saved/{id}";
