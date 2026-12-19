@@ -1,5 +1,6 @@
 using System.Globalization;
 using MtgDeckEngine.Core;
+using MtgDeckEngine.Core.Models;
 using MtgDeckEngine.Ingestion.Dto;
 using MtgDeckEngine.Ingestion.Http;
 using VDS.RDF;
@@ -189,60 +190,8 @@ public static class TopDeckToRdfMapper
     /// one string with embedded escapes rather than real newlines.
     /// </summary>
     public static IEnumerable<(string Name, int Qty, bool IsCommander)> ParseTextDecklist(string text)
-    {
-        // Real newlines OR literal "\n" (TopDeck.gg payload form).
-        var normalised = text
-            .Replace("\\r\\n", "\n", StringComparison.Ordinal)
-            .Replace("\\n", "\n", StringComparison.Ordinal)
-            .Replace("\\'", "'", StringComparison.Ordinal);
+        => DeckListParser.Parse(text).Select(e => (e.Name, e.Quantity, e.IsCommander));
 
-        var inCommandZone = false;
-
-        foreach (var raw in normalised.Split('\n'))
-        {
-            var line = raw.Trim();
-            if (line.Length == 0) continue;
-            if (line.StartsWith("//") || line.StartsWith('#')) continue;
-            if (line.StartsWith("Sideboard", StringComparison.OrdinalIgnoreCase)) yield break;
-
-            // Section headers, with or without the markdown "~~" fence. Matched
-            // on the bare word so a card line ("1 Commander's Sphere") is never
-            // mistaken for a header — those start with a quantity.
-            if (IsHeader(line, "Commander", "Commanders")) { inCommandZone = true;  continue; }
-            if (IsHeader(line, "Mainboard", "Deck", "Maindeck")) { inCommandZone = false; continue; }
-            if (line.StartsWith("~~")) continue;   // any other markdown section
-
-            // Strip optional set/collector suffix: "Sol Ring (CMR) 472"
-            var parenIdx = line.IndexOf('(');
-            if (parenIdx > 0) line = line[..parenIdx].TrimEnd();
-
-            // "1 ", "1x ", "12 ", etc.
-            var firstSpace = line.IndexOf(' ');
-            if (firstSpace < 1)
-            {
-                yield return (line, 1, inCommandZone);
-                continue;
-            }
-            var qtyPart = line[..firstSpace].TrimEnd('x', 'X');
-            var namePart = line[(firstSpace + 1)..].Trim();
-            if (int.TryParse(qtyPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var qty))
-                yield return (namePart, qty, inCommandZone);
-            else
-                yield return (line, 1, inCommandZone);
-        }
-    }
-
-    /// <summary>
-    /// True when the line is a bare section header, optionally fenced in "~~".
-    /// Card lines carry a quantity prefix, so they never match.
-    /// </summary>
-    private static bool IsHeader(string line, params string[] names)
-    {
-        var bare = line.Trim('~', ' ', ':');
-        foreach (var n in names)
-            if (bare.Equals(n, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
 
     public static string NormalizeFormat(string? raw) =>
         string.IsNullOrWhiteSpace(raw)

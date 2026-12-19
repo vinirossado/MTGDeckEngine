@@ -28,6 +28,62 @@ public sealed class ScryfallCard
     [JsonPropertyName("set_type")] public string? SetType { get; set; }
     [JsonPropertyName("border_color")] public string? BorderColor { get; set; }
     [JsonPropertyName("games")] public List<string>? Games { get; set; }
+    [JsonPropertyName("set")] public string? Set { get; set; }
+    [JsonPropertyName("layout")] public string? Layout { get; set; }
+    [JsonPropertyName("released_at")] public string? ReleasedAt { get; set; }
+
+    /// <summary>Converted mana cost / mana value.</summary>
+    [JsonPropertyName("cmc")] public decimal? Cmc { get; set; }
+
+    /// <summary>
+    /// On WotC's Reserved List, which means it will never be reprinted. The
+    /// budget answer to a Reserved List card is therefore never "wait for a
+    /// reprint" — it is a replacement. Four of the five most expensive cards in
+    /// a typical old colourless list are on it.
+    /// </summary>
+    [JsonPropertyName("reserved")] public bool Reserved { get; set; }
+
+    /// <summary>
+    /// Earliest release date across every printing of this card, not the release
+    /// of the printing this object happens to represent.
+    ///
+    /// These differ for any reprint, and the difference is the whole question
+    /// when asking "what has been printed since my list stopped": the chosen
+    /// printing of a 1994 card can carry a 2025 date because that is when its
+    /// cheapest reprint shipped. Populated by the bulk cache at load time, where
+    /// every printing of the card is in hand; null when read outside that path.
+    /// </summary>
+    [JsonIgnore] public DateOnly? FirstReleasedAt { get; set; }
+
+    /// <summary>Release date of this printing, parsed; null when unparseable.</summary>
+    public DateOnly? PrintingReleasedAt
+        => DateOnly.TryParse(ReleasedAt, System.Globalization.CultureInfo.InvariantCulture,
+               System.Globalization.DateTimeStyles.None, out var d) ? d : null;
+
+    /// <summary>
+    /// Whether Commander bans this card. Distinct from "not legal": a card can
+    /// be unlisted (not in the legalities map at all) without being banned, and
+    /// conflating the two reports every unknown card as a forced cut.
+    /// </summary>
+    /// <summary>
+    /// Whether this is a real card someone can put in a deck. Scryfall's card
+    /// objects also cover things that are not: sticker sheets, attractions, art
+    /// series, tokens, emblems and the Un-set "funny" products. Several of those
+    /// come back with <c>commander: legal</c>, so legality alone does not filter
+    /// them — the Unfinity sticker "Happy Dead Squirrel" was ranked as the best
+    /// replacement for a Mox on exactly that basis.
+    /// </summary>
+    public bool IsPlayableCard
+        => !string.Equals(SetType, "funny", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(TypeLine, "Stickers", StringComparison.OrdinalIgnoreCase)
+        && Layout is not ("art_series" or "token" or "double_faced_token"
+                          or "emblem" or "sticker" or "augment" or "host"
+                          or "scheme" or "planar" or "vanguard");
+
+    public bool IsCommanderBanned
+        => Legalities is not null
+        && Legalities.TryGetValue("commander", out var v)
+        && string.Equals(v, "banned", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Cheapest known price for this printing, EUR preferred then USD.</summary>
     public decimal? BestPrice

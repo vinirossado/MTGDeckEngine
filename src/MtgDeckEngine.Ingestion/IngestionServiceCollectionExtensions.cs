@@ -80,6 +80,12 @@ public static class IngestionServiceCollectionExtensions
         services.AddScoped<EdhTop16Ingestor>();
         services.AddScoped<TopDeckIngestor>();
         services.AddScoped<IngestionOrchestrator>();
+
+        // Takes an existing decklist and proposes a diff. Lives here rather than
+        // in the Graph project because its card facts come from the Scryfall bulk
+        // cache — the triplestore indexes only cards some ingested deck played.
+        services.AddScoped<IDeckUpgradeService, DeckUpgradeService>();
+
         services.AddHostedService<StartupIngestionWorker>();
         return services;
     }

@@ -28,7 +28,12 @@ public static class ScryfallToRdfMapper
             PriceUsd: priceUsd,
             CommanderLegal: legal,
             ImageUrl: c.ImageUris?.Normal ?? c.ImageUris?.Large ?? c.ImageUris?.Small,
-            IsGameChanger: c.GameChanger);
+            IsGameChanger: c.GameChanger,
+            ManaValue: c.Cmc,
+            FirstReleasedAt: c.FirstReleasedAt ?? c.PrintingReleasedAt,
+            SetCode: c.Set,
+            IsReserved: c.Reserved,
+            IsCommanderBanned: c.IsCommanderBanned);
     }
 
     /// <summary>
@@ -88,6 +93,14 @@ public static class ScryfallToRdfMapper
             Assert(g, cardNode, "hasPriceUsd", Decimal(g, usd));
         if (card.IsGameChanger)
             Assert(g, cardNode, "isGameChanger", Bool(g, true));
+        if (card.IsReserved)
+            Assert(g, cardNode, "isReserved", Bool(g, true));
+        if (card.ManaValue is decimal mv)
+            Assert(g, cardNode, "hasManaValue", Decimal(g, mv));
+        if (card.FirstReleasedAt is DateOnly released)
+            Assert(g, cardNode, "hasFirstReleaseDate", Date(g, released));
+        if (!string.IsNullOrWhiteSpace(card.SetCode))
+            Assert(g, cardNode, "hasSetCode", g.CreateLiteralNode(card.SetCode!));
         if (!string.IsNullOrWhiteSpace(card.ImageUrl))
             Assert(g, cardNode, "hasImageUrl",
                 g.CreateLiteralNode(card.ImageUrl!, new Uri(XmlSpecsHelper.XmlSchemaDataTypeAnyUri)));
@@ -105,6 +118,10 @@ public static class ScryfallToRdfMapper
     private static ILiteralNode Decimal(IGraph g, decimal d) =>
         g.CreateLiteralNode(MtgDeckEngine.Core.RdfLiterals.Decimal(d),
             new Uri(XmlSpecsHelper.XmlSchemaDataTypeDecimal));
+
+    private static ILiteralNode Date(IGraph g, DateOnly d) =>
+        g.CreateLiteralNode(d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            new Uri(XmlSpecsHelper.XmlSchemaDataTypeDate));
 
     private static ILiteralNode Bool(IGraph g, bool b) =>
         g.CreateLiteralNode(b ? "true" : "false", new Uri(XmlSpecsHelper.XmlSchemaDataTypeBoolean));

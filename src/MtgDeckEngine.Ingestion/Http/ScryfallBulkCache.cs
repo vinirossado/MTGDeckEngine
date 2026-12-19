@@ -27,6 +27,15 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
 
     public int Count => _byName?.Count ?? 0;
 
+    /// <summary>
+    /// Every card in the cache, one entry per oracle identity. This is the only
+    /// complete card index the engine has: the triplestore holds just the cards
+    /// that appeared in some ingested deck, so any pool that must consider cards
+    /// nobody has played yet has to start here.
+    /// </summary>
+    public IReadOnlyCollection<ScryfallCard> AllCards
+        => (IReadOnlyCollection<ScryfallCard>?)_byName?.Values ?? Array.Empty<ScryfallCard>();
+
     public async Task EnsureLoadedAsync(CancellationToken ct)
     {
         if (_byName is not null) return;
@@ -146,14 +155,41 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
         var byName = new Dictionary<string, ScryfallCard>(StringComparer.OrdinalIgnoreCase);
         var bySlug = new Dictionary<string, ScryfallCard>(StringComparer.Ordinal);
 
+        // Front-face aliases are added after every full name, never over one: a
+        // decklist exporter may write either "Front // Back" or just "Front" for
+        // the same double-faced card, but a different card can legitimately be
+        // named exactly like some other card's front face, and that card's own
+        // entry must win.
+        var frontFaceAliases = new Dictionary<string, ScryfallCard>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var group in cards
                      .Where(c => !string.IsNullOrEmpty(c.OracleId))
                      .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
         {
-            var chosen = PickPrinting(group.ToList());
+            var printings = group.ToList();
+            var chosen = PickPrinting(printings);
+
+            // Earliest printing across the whole group — see FirstReleasedAt.
+            // Taken before the per-printing pick, because the cheapest printing
+            // of an old card is usually its newest reprint.
+            var releaseDates = printings
+                .Select(p => p.PrintingReleasedAt)
+                .Where(d => d is not null)
+                .Select(d => d!.Value)
+                .ToList();
+            chosen.FirstReleasedAt = releaseDates.Count > 0 ? releaseDates.Min() : null;
+
             byName[Normalize(chosen.Name)] = chosen;
             bySlug.TryAdd(MtgVocab.Slugify(chosen.Name), chosen);
+
+            var split = chosen.Name.IndexOf(" // ", StringComparison.Ordinal);
+            if (split > 0)
+                frontFaceAliases.TryAdd(Normalize(chosen.Name[..split]), chosen);
         }
+
+        foreach (var (alias, card) in frontFaceAliases)
+            byName.TryAdd(alias, card);
+
         return (byName, bySlug);
     }
 
