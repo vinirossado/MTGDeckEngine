@@ -665,6 +665,45 @@ nobody asked about come back in `NotAsked`; candidates the answer skipped come
 back in `Unanswered`. Unparseable JSON yields zero verdicts, not an exception —
 "nothing could be read" is a result the caller needs to see.
 
+### The review feeds back into the ranking
+
+`POST /api/decks/upgrade` takes `verdictsJson`. Without it the pilot reads the
+shortlist and the review side by side and reconciles them by hand, which is the
+step that made the verification feel like paperwork rather than a gate.
+
+**Every verdict is re-checked here**, against the real oracle text, even when it
+already passed `/verify-candidates/apply`. An evidence check that can be skipped
+by posting to a different route is not a check. `DiscardedVerdicts` reports the
+ones that failed, each with what was wrong — the most useful line in the
+response, because it is a confident claim that rested on text the card does not
+contain.
+
+**Rejection and doubt cross slots; confirmation does not.** This asymmetry is
+the ordering rule, and the first live run is what established it. A verdict
+answers "does this card work in *this deck*", which for the negative directions
+holds whichever cut the card was offered for — Fungal Reaches needs turns of
+storage counters regardless. The positive direction does not: a `keep` says the
+card is sound, not that it beats every other candidate for every slot. Promoting
+on it put Breeding Pool (G/U) at the top of the Taiga (R/G) shortlist and Time
+Reversal — not a land — above every land, because both had been confirmed for a
+different slot.
+
+So `reject` removes, `unsure` demotes, and `keep` only annotates. Demotion
+cannot move a card into a slot the scorer never ranked it for; promotion can.
+
+**A rejection is reported, never silent.** `RejectedOnReview` carries the card
+and the quote that removed it. A shortlist that quietly shrinks between runs is
+worse than one that never filtered. The review also runs **before** truncation
+to `suggestionsPerCut`, so a rejected card cannot consume a slot and leave three
+suggestions; when it empties a shortlist entirely, a note says which cuts have
+no replacement and that the export is short by that many cards.
+
+`VerdictJson.Parse` is shared by both entry points. It reads the first JSON
+value with `Utf8JsonReader` rather than `JsonDocument.Parse`, which rejects
+trailing content — a reply ending in a sentence after the array, the commonest
+shape a chat reply has, was being read as unparseable and discarding every
+verdict in it.
+
 ### The primer is data, not decoration
 
 `POST /api/decks/primer` turns a decklist plus a written primer into something

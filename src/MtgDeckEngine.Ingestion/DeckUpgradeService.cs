@@ -61,19 +61,32 @@ public sealed class DeckUpgradeService(
         var inDeck = facts.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var pool = BuildPool(request, identity, inDeck, cancellationToken);
+        var (verdicts, discarded) = ReadVerdicts(request, notes);
         logger.LogInformation(
-            "Deck upgrade: {Cards} cards, {Leaving} leaving, {Pool} candidates in pool",
-            cardCount, leaving.Count, pool.Count);
+            "Deck upgrade: {Cards} cards, {Leaving} leaving, {Pool} candidates in pool, "
+          + "{Verdicts} verdicts applied, {Discarded} discarded",
+            cardCount, leaving.Count, pool.Count, verdicts.IsEmpty ? 0 : 1, discarded.Count);
 
+        var rejected = new List<RejectedCandidate>();
         var swaps = leaving
-            .Select(card => BuildSwap(card, pool, deckProfile, request, banned.Contains(card)))
+            .Select(card => BuildSwap(card, pool, deckProfile, request, banned.Contains(card),
+                                      verdicts, rejected))
             .OrderByDescending(s => s.Out.PriceEur ?? 0m)
             .ToList();
 
+        var emptied = swaps.Where(sw => sw.In.Count == 0).Select(sw => sw.Out.Name).ToList();
+        if (emptied.Count > 0)
+            notes.Add(
+                $"The review rejected every candidate for {emptied.Count} cut(s) "
+              + $"({string.Join(", ", emptied)}), so those slots have no suggestion. The export "
+              + "leaves them empty rather than filling them with a card the review threw out — "
+              + "the list it returns is short by that many cards.");
+
         var (protectedCards, orphans) = ReadPrimer(request, resolved, identity, notes);
         var general = request.GeneralUpgrades > 0
-            ? await BuildGeneralUpgradesAsync(
-                  identity, inDeck, request, notes, cancellationToken).ConfigureAwait(false)
+            ? await new GeneralUpgradeFinder(graph, cache, Resolve1)
+                  .FindAsync(identity, inDeck, request, notes, verdicts, rejected, cancellationToken)
+                  .ConfigureAwait(false)
             : [];
 
         var before = await EvaluateAsync(commander, facts, cancellationToken).ConfigureAwait(false);
@@ -97,10 +110,15 @@ public sealed class DeckUpgradeService(
             BracketBefore:    before,
             BracketAfter:     after,
             SavedEur:         decimal.Round(swaps.Sum(s => s.Out.PriceEur ?? 0m), 2),
+            RejectedOnReview: Dedupe(rejected),
+            DiscardedVerdicts: discarded,
             Notes:            notes);
     }
 
     // ---- resolution ------------------------------------------------------
+
+    private DeckCardFact Resolve1(string name)
+        => Resolve(new DeckListEntry(name, 1, IsCommander: false));
 
     private DeckCardFact Resolve(DeckListEntry entry)
     {
@@ -217,7 +235,9 @@ public sealed class DeckUpgradeService(
         IReadOnlyList<DeckCardFact> pool,
         CardFunction deckProfile,
         DeckUpgradeRequest request,
-        bool isBanned)
+        bool isBanned,
+        VerdictIndex verdicts,
+        List<RejectedCandidate> rejected)
     {
         var cap = request.MaxCardPriceEur ?? leaving.PriceEur ?? 1m;
         var target = Scorable(leaving);
@@ -240,11 +260,83 @@ public sealed class DeckUpgradeService(
             })
             .OrderByDescending(c => c.Score)
             .ThenBy(c => c.PriceEur ?? decimal.MaxValue)
-            .Take(Math.Max(1, request.SuggestionsPerCut))
             .ToList();
 
-        return new CardSwap(leaving, CutReason(leaving, request, isBanned), ranked);
+        // Review before truncation, not after. Filtering the top four would let
+        // a rejected card consume a slot and leave three suggestions.
+        var (kept, cut) = verdicts.Partition(ranked, c => c.Name, c => c.Score);
+        rejected.AddRange(cut);
+
+        var shortlist = kept
+            .Take(Math.Max(1, request.SuggestionsPerCut))
+            .Select(verdicts.Annotate)
+            .ToList();
+
+        return new CardSwap(leaving, CutReason(leaving, request, isBanned), shortlist);
     }
+
+    // ---- review -----------------------------------------------------------
+
+    /// <summary>
+    /// Re-check verdicts the caller sent and build an index from the survivors.
+    ///
+    /// The check is repeated here rather than trusted from the earlier
+    /// <c>/verify-candidates/apply</c> call. A caller can post verdicts straight
+    /// to this endpoint, and an evidence check that can be skipped by choosing a
+    /// different route is not a check.
+    ///
+    /// Only names the card index can resolve are asked about, so
+    /// <see cref="VerificationResult.NotAsked"/> here means "no card by that
+    /// name" rather than "off topic", and <c>Unanswered</c> is empty by
+    /// construction — every key came from a verdict.
+    /// </summary>
+    private (VerdictIndex Index, List<string> Discarded) ReadVerdicts(
+        DeckUpgradeRequest request, List<string> notes)
+    {
+        if (string.IsNullOrWhiteSpace(request.VerdictsJson))
+            return (VerdictIndex.Empty, []);
+
+        var parsed = VerdictJson.Parse(request.VerdictsJson);
+        if (parsed.Count == 0)
+        {
+            notes.Add(
+                "Verdicts were sent but none could be read from the payload, so every shortlist "
+              + "below is unreviewed. An unreadable answer changes nothing on purpose.");
+            return (VerdictIndex.Empty, []);
+        }
+
+        var oracles = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in parsed)
+            if (cache.TryGetByName(v.Card, out var c))
+                oracles[c.Name] = c.OracleText;
+
+        var result = VerdictValidator.Check(parsed, oracles);
+
+        var discarded = result.Checks
+            .Where(c => !c.Accepted)
+            .Select(c => $"{c.Verdict.Card}: {string.Join("; ", c.Problems)}")
+            .Concat(result.NotAsked.Select(
+                n => $"{n}: no card by that name, so its quote could not be checked"))
+            .ToList();
+
+        notes.Add(
+            $"{result.Accepted.Count} of {parsed.Count} verdict(s) passed the evidence check and "
+          + "were applied to the shortlists; a verdict that failed changed nothing. A quote proves "
+          + "the evidence is real, not that the conclusion drawn from it is right.");
+
+        return (VerdictIndex.FromChecked(result), discarded);
+    }
+
+    /// <summary>
+    /// One entry per rejected card. The same card is offered for several cuts
+    /// out of one pool, so an unfiltered list repeats it once per slot.
+    /// </summary>
+    private static List<RejectedCandidate> Dedupe(List<RejectedCandidate> rejected)
+        => rejected
+            .GroupBy(r => r.Card, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderBy(r => r.Card, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     private static ScorableCard Scorable(DeckCardFact f) => new(
         f.Name, f.Role, f.Functions, CardFunctions.ManaOutput(f.OracleText), f.ManaValue, f.PriceEur,
@@ -320,126 +412,6 @@ public sealed class DeckUpgradeService(
         return (mentioned, orphans);
     }
 
-    /// <summary>
-    /// Cards the deck does not run that win games in this format, ranked by how
-    /// many ingested tournament decks play them.
-    ///
-    /// The first attempt at this ranked the deck's own cards by how much their
-    /// function labels overlapped the union of every label in the deck, and
-    /// proposed replacing the worst. That is unsound, and not by a tuning
-    /// margin: similarity to a union punishes specialisation, so the deck's most
-    /// singular cards — its sweeper, its one big threat — scored zero and were
-    /// offered up first, to be replaced by whatever vanilla card shared their
-    /// emptiness. It recommended cutting Sol Ring.
-    ///
-    /// Tournament frequency is a real signal and the graph already holds it. Its
-    /// limits are worth stating rather than hiding: it is popularity across
-    /// every deck of the format, so it favours generically strong cards over
-    /// ones that fit a specific archetype, and it says nothing about what the
-    /// card would replace. That is why this returns candidates to judge and
-    /// never names a card to cut.
-    /// </summary>
-    private async Task<List<CardSwap>> BuildGeneralUpgradesAsync(
-        IReadOnlySet<string>? identity,
-        IReadOnlySet<string> inDeck,
-        DeckUpgradeRequest request,
-        List<string> notes,
-        CancellationToken ct)
-    {
-        var rows = await graph.QueryAsync(StaplesQuery(identity, request.MaxCardPriceEur), ct)
-            .ConfigureAwait(false);
-
-        var picks = new List<SwapCandidate>();
-        foreach (var row in rows)
-        {
-            var name = (row["name"] as ILiteralNode)?.Value;
-            if (name is null || inDeck.Contains(name)) continue;
-            if (!cache.TryGetByName(name, out var sc) || !sc.IsPlayableCard) continue;
-
-            var fact = Resolve(new DeckListEntry(name, 1, IsCommander: false));
-            var decks = int.TryParse((row["decks"] as ILiteralNode)?.Value, out var d) ? d : 0;
-
-            picks.Add(new SwapCandidate(
-                Name:                fact.Name,
-                PriceEur:            fact.PriceEur,
-                TypeLine:            fact.TypeLine,
-                OracleText:          fact.OracleText,
-                FirstReleasedAt:     fact.FirstReleasedAt,
-                IsGameChanger:       fact.IsGameChanger,
-                GameChangerCategory: fact.GameChangerCategory,
-                ManaOutput:          CardFunctions.ManaOutput(fact.OracleText),
-                Score:               decks,
-                Rationale:           [$"played in {decks:N0} ingested tournament decks of this format"]));
-
-            if (picks.Count >= request.GeneralUpgrades) break;
-        }
-
-        if (picks.Count == 0) return [];
-
-        notes.Add(
-            "General upgrades are ranked by how many tournament decks play the card, which is "
-          + "popularity across the whole format rather than fit with this deck's plan — and the "
-          + "ranking says nothing about what any of them would replace. Treat them as a shortlist "
-          + "to judge, not as swaps.");
-
-        var gameChangers = picks.Count(p => p.IsGameChanger);
-        if (gameChangers > 0)
-            notes.Add(
-                $"{gameChangers} of them are Game Changers, so adding one moves the deck's bracket. "
-              + "Check the Permanent Fast Mana count in particular — Bracket 4 allows three.");
-
-        // One synthetic swap carrying the whole shortlist: these are additions,
-        // and naming a card to cut for them would be the engine deciding
-        // something only the pilot can.
-        return
-        [
-            new CardSwap(
-                Out: new DeckCardFact("(an open slot)", 1, false, Resolved: false),
-                Reason: "Not forced by price or a ban — cards this format wins with that the deck does not run.",
-                In: picks)
-        ];
-    }
-
-    /// <summary>
-    /// Colour-identity-compatible cards ranked by distinct ingested decks.
-    ///
-    /// Both aggregates sit in their own subquery. A card node carries many price
-    /// and category triples, so joining them in one pattern multiplies the rows
-    /// and the deck count comes back as a multiple of the truth.
-    /// </summary>
-    private static string StaplesQuery(IReadOnlySet<string>? identity, decimal? maxPriceEur)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"PREFIX mtg: <{MtgVocab.Namespace}>");
-        sb.AppendLine("SELECT ?name ?decks WHERE {");
-        sb.AppendLine("  { SELECT ?card (COUNT(DISTINCT ?deck) AS ?decks) WHERE {");
-        sb.AppendLine("      ?deck a mtg:Deck ; mtg:containsCard ?card .");
-        sb.AppendLine("    } GROUP BY ?card }");
-        sb.AppendLine("  ?card mtg:hasName ?name .");
-
-        if (identity is { Count: 0 })
-        {
-            sb.AppendLine("  FILTER NOT EXISTS { ?card mtg:hasColorIdentity ?ci }");
-        }
-        else if (identity is not null)
-        {
-            var allowed = string.Join(" ",
-                identity.Select(c => $"<{MtgVocab.ColorUri(c)}>"));
-            sb.AppendLine("  FILTER NOT EXISTS {");
-            sb.AppendLine("    ?card mtg:hasColorIdentity ?ci .");
-            sb.AppendLine($"    FILTER(?ci NOT IN ({allowed.Replace(" ", ", ")}))");
-            sb.AppendLine("  }");
-        }
-
-        if (maxPriceEur is { } cap)
-        {
-            sb.AppendLine("  { SELECT ?card (MIN(?p) AS ?eur) WHERE { ?card mtg:hasPriceEur ?p } GROUP BY ?card }");
-            sb.AppendLine($"  FILTER(?eur <= {RdfLiterals.Decimal(cap)})");
-        }
-
-        sb.AppendLine("} ORDER BY DESC(?decks) LIMIT 200");
-        return sb.ToString();
-    }
 
     /// <summary>The list as it would stand with every top suggestion taken.</summary>
     private static List<DeckCardFact> Apply(

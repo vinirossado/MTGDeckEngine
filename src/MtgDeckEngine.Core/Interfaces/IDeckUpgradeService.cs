@@ -31,6 +31,15 @@ namespace MtgDeckEngine.Core.Interfaces;
 /// Also propose upgrades that are not forced by price or a ban — cards that fit
 /// the deck's plan better than something it currently runs.
 /// </param>
+/// <param name="VerdictsJson">
+/// Verdicts from a previous review of this deck's candidates, as returned by
+/// whoever answered the question <c>POST /api/decks/verify-candidates</c> poses.
+///
+/// Closes the loop: without this the pilot reads the ranking and the review side
+/// by side and reconciles them by hand. Every verdict is re-checked against the
+/// real oracle text here — a caller cannot skip the evidence check by sending
+/// verdicts straight to the ranker.
+/// </param>
 public sealed record DeckUpgradeRequest(
     string DeckList,
     string? CommanderSlug = null,
@@ -39,7 +48,8 @@ public sealed record DeckUpgradeRequest(
     DateOnly? OnlySuggestPrintedAfter = null,
     int SuggestionsPerCut = 4,
     string? Primer = null,
-    int GeneralUpgrades = 0);
+    int GeneralUpgrades = 0,
+    string? VerdictsJson = null);
 
 /// <summary>Everything known about one line of the submitted list.</summary>
 public sealed record DeckCardFact(
@@ -114,6 +124,20 @@ public sealed record DeckUpgradePlan(
     DeckBracket? BracketBefore,
     DeckBracket? BracketAfter,
     decimal SavedEur,
+    /// <summary>
+    /// Candidates a review removed from the shortlists, with the oracle text
+    /// that removed them. Reported rather than silently dropped: a shortlist
+    /// that shrinks between runs with no reason attached is worse than one that
+    /// never filtered.
+    /// </summary>
+    IReadOnlyList<RejectedCandidate> RejectedOnReview,
+    /// <summary>
+    /// Verdicts that failed the evidence check and therefore changed nothing,
+    /// each with what was wrong with it. A discarded verdict is the single most
+    /// useful thing to see — it is a confident claim that turned out to rest on
+    /// text the card does not contain.
+    /// </summary>
+    IReadOnlyList<string> DiscardedVerdicts,
     /// <summary>
     /// Caveats that apply to the whole plan — a commander with no tournament
     /// data, an EDHREC profile describing a different archetype, a price
