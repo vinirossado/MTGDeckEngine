@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using MtgDeckEngine.Core.Brackets;
 using MtgDeckEngine.Core.Interfaces;
@@ -17,8 +16,6 @@ public sealed class CandidateVerificationService(
     ScryfallBulkCache cache,
     ILogger<CandidateVerificationService> logger) : ICandidateVerificationService
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
     public async Task<CandidateVerificationPrompt> BuildPromptAsync(
         VerifyCandidatesRequest request, CancellationToken cancellationToken = default)
     {
@@ -56,7 +53,7 @@ public sealed class CandidateVerificationService(
             if (cache.TryGetByName(name, out var c))
                 oracleByCard[c.Name] = c.OracleText;
 
-        var verdicts = Parse(request.VerdictsJson);
+        var verdicts = VerdictJson.Parse(request.VerdictsJson);
         var result = VerdictValidator.Check(verdicts, oracleByCard);
 
         logger.LogInformation(
@@ -64,55 +61,6 @@ public sealed class CandidateVerificationService(
             verdicts.Count, result.Accepted.Count, result.Unanswered.Count, result.NotAsked.Count);
 
         return result;
-    }
-
-    /// <summary>
-    /// Read the answer, tolerating the wrappers a chat interface adds — a
-    /// fenced code block, a `verdicts` object around the array, prose either
-    /// side. A malformed answer yields no verdicts rather than an exception:
-    /// "nothing could be read" is a result the caller should see, and every
-    /// candidate then comes back as unanswered.
-    /// </summary>
-    private static IReadOnlyList<CandidateVerdict> Parse(string json)
-    {
-        var text = Unfence(json ?? "");
-        var start = text.IndexOfAny(['[', '{']);
-        if (start < 0) return [];
-        text = text[start..];
-
-        try
-        {
-            using var doc = JsonDocument.Parse(text);
-            var root = doc.RootElement;
-
-            if (root.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var prop in root.EnumerateObject())
-                    if (prop.Value.ValueKind == JsonValueKind.Array)
-                    {
-                        root = prop.Value;
-                        break;
-                    }
-            }
-
-            if (root.ValueKind != JsonValueKind.Array) return [];
-
-            return root.Deserialize<List<CandidateVerdict>>(Json) ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
-    private static string Unfence(string s)
-    {
-        var fence = s.IndexOf("```", StringComparison.Ordinal);
-        if (fence < 0) return s;
-        var afterOpen = s.IndexOf('\n', fence);
-        if (afterOpen < 0) return s;
-        var close = s.IndexOf("```", afterOpen, StringComparison.Ordinal);
-        return close < 0 ? s[(afterOpen + 1)..] : s[(afterOpen + 1)..close];
     }
 
     // ---- the prompt ------------------------------------------------------
