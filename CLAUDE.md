@@ -698,6 +698,15 @@ to `suggestionsPerCut`, so a rejected card cannot consume a slot and leave three
 suggestions; when it empties a shortlist entirely, a note says which cuts have
 no replacement and that the export is short by that many cards.
 
+**The export must pick distinct cards.** The shortlists overlap by design —
+they are ranked against the card leaving each slot out of one shared pool — so
+taking `In[0]` from every swap put Konstrari Annex in twice, once for Gaea's
+Cradle and once for Taiga, and Commander allows one of any nonbasic card. The
+exported list was not a legal deck. `SwapSelection.PickDistinct` gives each slot
+the best card nothing else has taken, in the order the swaps arrive, which is
+most-expensive-cut first; a slot left with nothing yields no card rather than a
+duplicate, and the list comes back short.
+
 `VerdictJson.Parse` is shared by both entry points. It reads the first JSON
 value with `Utf8JsonReader` rather than `JsonDocument.Parse`, which rejects
 trailing content — a reply ending in a sentence after the array, the commonest

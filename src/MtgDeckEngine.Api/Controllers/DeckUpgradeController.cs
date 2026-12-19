@@ -53,11 +53,17 @@ public sealed class DeckUpgradeController(IDeckUpgradeService upgrades) : Contro
 
         var kept = DeckListParser.Parse(request.DeckList)
             .Where(e => !e.IsCommander && !cut.Contains(e.Name))
-            .SelectMany(e => Enumerable.Repeat(e.Name, e.Quantity));
+            .SelectMany(e => Enumerable.Repeat(e.Name, e.Quantity))
+            .ToList();
 
-        var added = plan.Swaps
-            .Where(s => s.In.Count > 0)
-            .Select(s => s.In[0].Name);
+        // Nonbasic lands and spells are singleton in Commander, and the
+        // shortlists overlap because they are ranked out of one shared pool. A
+        // pick must therefore avoid both the other picks and whatever the deck
+        // already kept, or the export is an illegal list.
+        var added = SwapSelection
+            .PickDistinct(plan.Swaps, kept)
+            .Select(p => p.Replacement)
+            .OfType<string>();
 
         var text = DeckTextExporter.ToText(kept.Concat(added), plan.CommanderName);
         return Content(text, "text/plain");
