@@ -728,16 +728,30 @@ and it is specific:
 
 | Score | File | Note |
 |---:|---|---|
-| 12.7% | `Models/UpgradeScorer.cs` | 55 survivors of 63. **Touched this session** |
 | 24.6% | `Brackets/GameChangers.cs` | 52 survivors; mostly the category table |
 | 30.4% | `Brackets/BracketEvaluator.cs` | |
-| 54.4% | `Models/CardFunction.cs` | **Touched this session** |
+| 54.3% | `Models/CardFunction.cs` | 56 survivors. **Touched this session** |
 | 0% | `Models/PrimerDocument.cs` | 31 mutants, no coverage at all |
 
-`UpgradeScorer` is the sharpest item and the most awkward: it is the component
-whose judgement this whole feature exists to compensate for, and almost nothing
-in the suite discriminates its weights. Its tests assert that a plausible
-ranking comes out, not that a wrong one would be caught.
+**`UpgradeScorer` was the sharpest item and is now 98.57%**, up from 12.7%. What
+was wrong with its tests is worth keeping, because the shape recurs: every case
+compared two *different* cards, and a comparison between two cards cannot pin a
+term, because flipping any `score +=` to `score -=` moves both sides and the
+inequality survives. `UpgradeScorerTermTests` holds everything constant and
+varies one input, asserting the direction each term is documented to push.
+
+Two details from doing it:
+
+- **Magnitudes are asserted as orderings, never as numbers.** `OutputWeight *
+  ratio` mutated to `OutputWeight / ratio` is caught by "a full output match
+  beats a partial one", and `Math.Min(gap / 6, 1)` mutated to `Math.Max` by "a
+  gap of 2 is penalised less than a gap of 6, and 6 the same as 12". A test
+  repeating the weight would only check that two copies of a constant agree.
+- **`EntersTapped` is itself a function label**, so the obvious test for the
+  tapped penalty was confounded: adding the flag drops function similarity from
+  1.0 to 0.5, which costs more than the 1.0 penalty, so the penalty could be
+  *added* instead of subtracted and "untapped beats tapped" still held. The
+  working test gives both candidates one extra label and varies only which.
 
 Reproduce the whole-module number with:
 
