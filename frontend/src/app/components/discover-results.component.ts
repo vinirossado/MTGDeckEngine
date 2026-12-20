@@ -16,7 +16,6 @@ import type { CommanderPick } from '../api/api.types';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div *ngIf="picks().length" class="space-y-2">
-    <div class="space-y-2">
       <div *ngFor="let p of picks()"
            class="bg-panel border border-border2 rounded-xl p-3 flex items-center gap-3
                   hover:border-accent/50">
@@ -55,11 +54,13 @@ import type { CommanderPick } from '../api/api.types';
       </div>
     </div>
 
+    <!-- A sibling of the list, not a child of it: nested inside the
+         the *ngIf="picks().length" wrapper this could never render, which is
+         exactly how the extraction first had it. -->
     <p *ngIf="!picks().length && !loading()"
        class="text-sm text-muted text-center py-8">
       Set a bracket and budget, then hit “Find commanders”.
     </p>
-    </div>
   `,
 })
 export class DiscoverResultsComponent {

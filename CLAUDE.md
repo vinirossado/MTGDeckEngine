@@ -728,6 +728,46 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### Frontend tests, and the bug the refactor hid
+
+Karma was configured with not one `.spec.ts`. There are now **48**, and writing
+them was only possible because of the split above: the five extracted pieces
+have declared inputs and outputs, where a 584-line component with nine
+responsibilities had nothing to hold onto.
+
+`bin/test` runs them (`npm --prefix frontend test`), setting `CHROME_BIN` since
+Karma needs a browser to launch; a missing `node_modules` skips rather than
+fails, because that is a missing dependency and not a failing test.
+
+**The first run found a bug the refactor had introduced and the browser check
+had missed.** Pulling the Discover results out nested the empty-state hint
+*inside* the `*ngIf="picks().length"` wrapper, where it can never render — in
+the original it was a sibling. The manual pass through the UI did not catch it
+because it only exercised the case with results. Two assertions did: the hint
+shows once a search finishes empty, and stays quiet while one is running.
+
+Two things worth knowing about verifying this one:
+
+- **The dev server served a stale bundle** through three rounds of checking. The
+  host element gave it away — one `ng-reflect-ng-if` binding where the fixed
+  template has two. Restarting `ng serve` is what reconciled the browser with
+  the test, and the test was right the whole time.
+- **A backtick inside an HTML comment terminates a `template:` literal.** The
+  comment explaining the sibling/child fix broke the build until the backticks
+  came out.
+
+**One test crosses the language boundary, and only one needs to.**
+`BracketLabelsMatchFrontendTests` reads `picker-options.ts` as text and compares
+its bracket names to `BracketRules.Label`. A frontend test cannot catch that
+drift — it would restate its own constant — and this is the exact bug the
+refactor surfaced. Verified by renaming "Clash" back to "Upgraded" in the
+TypeScript: the C# test fails and names the assertion.
+
+What the rest cover: the decklist export (counts, sorting, the blank line before
+the commander, blank names skipped), the preset filters against what each label
+promises, the meta strip's source badge in all three states, the options grid's
+grouping and `pick`, and the discover rows' confidence floor beside the raw rate.
+
 ### The Angular shell, split by what is presentation
 
 `app.component.ts` was 584 lines and `app.component.html` 528 — both over rule
