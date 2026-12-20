@@ -713,6 +713,47 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### DeckRecommendationService, split seven ways
+
+It was 1,173 lines — more than double rule 01's ceiling, and the file where
+`build-deck` lives. It is now seven files, none over 350:
+
+| Lines | File | Dependencies |
+|---:|---|---|
+| 231 | `DeckRecommendationService.cs` | recommendations, commander meta, explain |
+| 336 | `DeckRecommendationService.Building.cs` | the build orchestration |
+| 184 | `DeckRecommendationQueries.cs` | **none** — SPARQL text and row readers |
+| 191 | `DeckScoring.cs` | **none** — win-rate blend, theme bonus, slot shift |
+| 171 | `DeckPacking.cs` | **none** — quotas, refill, upgrade pass |
+| 91 | `BasicLandSource.cs` | the repository |
+| 89 | `BracketCapEnforcer.cs` | the bracket service |
+
+**The split followed dependencies, not line counts.** Three of the five
+extracted files touch neither the repository nor the bracket service — they were
+string building and arithmetic over a pool already fetched, which is why they
+came out as `internal static` classes with no constructor. The other two each
+had exactly one reason to exist: `BasicLandSource` is the only part of deck
+building with its own query (five fixed card names that may not have been
+ingested), and `BracketCapEnforcer` the only part of the build loop that calls
+Commander Spellbook — and every piece of builder state it needed was already a
+parameter, so extracting it changed no signature.
+
+**The static classes are consumed with `using static`,** so not one call site
+changed. That is what made a 1,173-line move reviewable: the diff is almost
+entirely lines leaving one file and arriving in another.
+
+**The last 567 lines are one type across two files, not two types.**
+`IDeckRecommendationService` declares both halves, and the building half reuses
+the querying half's pool fetch and derived strategy. A separate class would have
+needed three delegates passed into it to say the same thing — more indirection
+for the same behaviour. A partial split is honest about that: it buys
+reviewability, not decomposition.
+
+**Verified by output, not only by tests.** 546 tests pass, but a refactor of
+this size needs more than that, so the same request was run before and after:
+Xyris at EUR 300, `maxBracket=3`, `themes=wheel` returns 99 cards, EUR 299.74,
+Bracket 2, theme 30 of 32, and the same ten wheels. Identical.
+
 ### Integration tests: a real Fuseki, in a container
 
 `tests/MtgDeckEngine.IntegrationTests` runs against Jena in Docker via
