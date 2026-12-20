@@ -27,8 +27,23 @@ public sealed class IngestionOptions
     /// </summary>
     public int MaxCardsPerCommander { get; set; } = 400;
 
-    /// <summary>Enable EDHTop16 tournament data ingestion (Phase 2).</summary>
-    public bool EnableEdhTop16 { get; set; } = true;
+    /// <summary>
+    /// Enable EDHTop16 tournament data ingestion.
+    ///
+    /// <b>Off by default, and that is the fix rather than a regression.</b> Its
+    /// production GraphQL endpoint accepts only persisted queries, so every
+    /// plain-text request is refused — the flag defaulted to true for months
+    /// while failing on every run, and the failure was swallowed into a warning.
+    /// A setting that is on and cannot work is worse than one that is off and
+    /// says why.
+    ///
+    /// Turning it on is still correct the moment access exists; the client is
+    /// unchanged and will throw
+    /// <see cref="Http.EdhTop16UnavailableException"/> with what to do until
+    /// then. Tournament data meanwhile comes from TopDeck.gg, which sponsors
+    /// EDHTop16 and is the same upstream one hop earlier.
+    /// </summary>
+    public bool EnableEdhTop16 { get; set; }
 
     /// <summary>Max tournament entries per commander to ingest from EDHTop16.</summary>
     public int MaxTournamentEntriesPerCommander { get; set; } = 100;

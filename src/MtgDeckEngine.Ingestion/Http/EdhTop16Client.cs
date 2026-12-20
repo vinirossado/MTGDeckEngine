@@ -146,6 +146,12 @@ public sealed class EdhTop16Client(HttpClient http, ILogger<EdhTop16Client> logg
         var firstError = body.FirstErrorMessage();
         if (firstError is not null)
         {
+            // A gate, not a glitch: the endpoint accepts only persisted queries,
+            // so this error will never clear on retry and the caller needs to be
+            // told that rather than shown a generic GraphQL failure.
+            if (EdhTop16UnavailableException.IsPersistedQueryRefusal(firstError))
+                throw new EdhTop16UnavailableException(firstError);
+
             logger.LogWarning("EDHTop16 GraphQL errors: {Error}", firstError);
             throw new InvalidOperationException($"EDHTop16 returned GraphQL errors: {firstError}");
         }

@@ -153,14 +153,29 @@ MtgDeckEngine/
 - **Notes:** The response contains `cardlists` array — each entry is a category
   (e.g. "Ramp", "Card Draw") containing an array of card objects.
 
-### 3. EDHTop16 — Competitive Tournament Performance
-- **Base URL:** `https://www.edhtop16.com`
-- **Auth:** API available (check https://edhtop16.com/about for current docs)
-- **Key data:** tournament results, commander standings, meta share %, pilot profiles
-- **Fields to extract:** commander name, placement, wins, tournament name, date,
-  deck composition (linked or inline)
-- **Notes:** Start by exploring their API docs page. They explicitly offer API
-  access for developers.
+### 3. EDHTop16 — retired, not broken-and-ignored
+- **Base URL:** `https://edhtop16.com/api/graphql`
+- **Status:** **off by default** (`Ingestion:EnableEdhTop16 = false`).
+  The production endpoint answers every plain-text query with *"Only persisted
+  queries are allowed in production"*. Re-confirmed 2026-12-20.
+- **Not worked around.** They disabled plain-text queries deliberately and
+  publish no persisted-query hashes; /about advertises "a robust API" and points
+  at their Discord for access. Harvesting the hashes out of their frontend would
+  be circumventing an access control on someone else's service, so the source is
+  retired instead.
+- **What replaced it: nothing had to.** EDHTop16 is sponsored by TopDeck.gg,
+  which this engine ingests directly — the same upstream one hop earlier.
+  Measured in the graph: **56,182 tournament decks from `topdeck` against 125
+  left over from `edhtop16`**, 99.8% to 0.2%.
+- **The flag had been `true` for months while failing on every run**, with the
+  error swallowed into a warning and `edhTop16Ingested: false` in a summary that
+  otherwise read as success. A setting that is on and cannot work is worse than
+  one that is off and says why — which is the actual fix here. The refusal is
+  now its own type (`EdhTop16UnavailableException`), the message names the
+  setting and the Discord route, and the orchestrator logs it at **Error**: a
+  warning reads as "might work next time", and that is precisely how this went
+  unnoticed.
+- **The client is unchanged** and works the moment access exists.
 
 ### 4. Spicerack.gg — Tournament Decklists with Win/Loss Records
 - **Base URL:** `https://api.spicerack.gg`

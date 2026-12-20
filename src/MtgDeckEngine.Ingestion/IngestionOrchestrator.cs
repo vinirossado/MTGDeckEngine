@@ -44,6 +44,19 @@ public sealed class IngestionOrchestrator(
                         ct).ConfigureAwait(false);
                     edhtopOk = true;
                 }
+                catch (Http.EdhTop16UnavailableException ex)
+                {
+                    // Not a warning: a warning reads as "this might work next
+                    // time", and for months that is exactly how this was read
+                    // while the source returned nothing on every single run. The
+                    // flag is on and the source cannot answer, which is a
+                    // configuration error the operator has to resolve.
+                    logger.LogError(ex,
+                        "EDHTop16 is enabled but unreachable for {Slug}. EDHREC data was written; "
+                      + "no tournament data came from this source. Set Ingestion:EnableEdhTop16 "
+                      + "to false until access exists", slug);
+                    error = $"EDHTop16 unavailable: {ex.Message}";
+                }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex,
