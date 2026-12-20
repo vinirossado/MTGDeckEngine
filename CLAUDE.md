@@ -728,6 +728,50 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### The Angular shell, split by what is presentation
+
+`app.component.ts` was 584 lines and `app.component.html` 528 — both over rule
+01's ceiling, and the frontend has **no tests at all** (Karma is configured and
+there is not one `.spec.ts`), so the only safety net was the compiler and the
+browser.
+
+Now 490 and 374, via five extractions chosen by what is *presentation* rather
+than by size:
+
+| File | Lines | What it is |
+|---|---:|---|
+| `components/meta-strip.component.ts` | 100 | both tournament strips — read one object, render numbers |
+| `components/deck-options.component.ts` | 103 | the bracket x strategy grid, owning its own grouping |
+| `components/discover-results.component.ts` | 68 | the commander rows, reporting which was chosen |
+| `presets.ts` | 81 | the preset queries, as factories over a runner |
+| `decklist.ts` + `picker-options.ts` | 83 | pure text building and the fixed option lists |
+
+**Caveats travel with the thing they qualify.** The note about `Score` comparing
+strategies within a bracket but not across it moved into the grid component, and
+the source badge explaining aggregate-versus-derived numbers into the meta
+strip. Both are the kind of sentence that gets dropped when the markup moves
+without it, and both change how the numbers should be read.
+
+**One extraction was wrong and got reverted.** Collapsing the Discover feature
+into a single component looked right from the `.ts` — the filters, the request
+and the results are one feature — but the filters live in the sidebar and the
+results in the main pane, so one component would have moved the results into the
+sidebar. Only the results came out; the filters and state stayed in the shell.
+A seam in the code is not automatically a seam in the layout.
+
+**It also surfaced a drift.** The bracket picker still offered "Core",
+"Upgraded", "Optimized" and "cEDH" while `BracketRules.Labels` had been renamed
+to Battlecruiser, Clash, High-Power and Unlimited by the 14 Dec 2026 revision —
+the dropdown and the API response disagreed about the same number. Corrected in
+`picker-options.ts`, which names that array as the authority.
+
+**Verified in the browser, because nothing else could.** Build deck (99 cards,
+EUR 99.82, Bracket 2 Battlecruiser), the decklist panel (100 lines, sorted, the
+blank line before the commander intact — the load-bearing detail in
+`buildDecklistText`), Compare options (four strategies, 40 thumbnails, clicking
+one loads its 99 cards), Discover (30 rows, and choosing one switches mode and
+slug). Production bundle 304 kB.
+
 ### DeckRecommendationService, split seven ways
 
 It was 1,173 lines — more than double rule 01's ceiling, and the file where

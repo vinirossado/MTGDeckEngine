@@ -308,74 +308,10 @@
     <!-- ───────────────────── Main pane ────────────────────── -->
     <section class="flex flex-col gap-4 min-w-0">
 
-      <!-- Tournament meta strip — commander (Phase 2) -->
-      <div *ngIf="mode() === 'commander' && meta() as m"
-           class="bg-panel border border-border2 rounded-xl p-4 text-sm">
-        <!-- Where the numbers come from changes what they mean: the aggregate
-             covers all of EDHTop16, derived figures only the tournaments we
-             ingested. Saying so beats presenting them as equivalent. -->
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-[11px] uppercase tracking-wider text-muted">Tournament meta</span>
-          <span class="text-[10px] px-2 py-0.5 rounded border border-border2 text-muted"
-                [title]="m.source === 'EdhTop16Aggregate'
-                           ? 'EDHTop16 commander aggregates — covers their whole dataset'
-                           : m.source === 'DerivedFromEntries'
-                             ? 'Computed from the tournament decks in this graph — a floor, not the whole meta'
-                             : 'No tournament data for this commander'">
-            {{ m.source === 'EdhTop16Aggregate' ? 'EDHTop16'
-             : m.source === 'DerivedFromEntries' ? 'from ingested decks'
-             : 'no data' }}
-          </span>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div>
-          <div class="text-[11px] uppercase text-muted">Entries</div>
-          <div class="text-lg text-accent">{{ m.tournamentEntryCount }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Top cuts</div>
-          <div class="text-lg text-accent2">{{ m.topCutCount }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Win rate</div>
-          <div class="text-lg text-ok">
-            {{ m.winRate != null ? (m.winRate | percent:'1.1-1') : '—' }}
-          </div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Meta share</div>
-          <div class="text-lg text-warn">
-            {{ m.metaShare != null ? (m.metaShare | percent:'1.2-2') : '—' }}
-          </div>
-        </div>
-        </div>
-      </div>
-
-      <!-- Tournament meta strip — format (Phase 4a) -->
-      <div *ngIf="mode() === 'format' && formatMeta() as fm"
-           class="bg-panel border border-border2 rounded-xl p-4
-                  grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
-        <div>
-          <div class="text-[11px] uppercase text-muted">Format</div>
-          <div class="text-lg text-accent">{{ fm.format }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Tournaments</div>
-          <div class="text-lg text-accent">{{ fm.tournamentCount }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Decks</div>
-          <div class="text-lg text-accent2">{{ fm.deckCount }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Top 4 decks</div>
-          <div class="text-lg text-ok">{{ fm.top4DeckCount }}</div>
-        </div>
-        <div>
-          <div class="text-[11px] uppercase text-muted">Top 16 decks</div>
-          <div class="text-lg text-warn">{{ fm.top16DeckCount }}</div>
-        </div>
-      </div>
+      <!-- Tournament meta, commander or format. Presentation only: both strips
+           read a single object and render numbers. -->
+      <app-commander-meta-strip *ngIf="mode() === 'commander' && meta() as m" [meta]="m" />
+      <app-format-meta-strip *ngIf="mode() === 'format' && formatMeta() as fm" [meta]="fm" />
 
       <!-- Deck summary banner (commander build-deck) -->
       <!-- One line of facts, one row of actions. The previous version spread a
@@ -452,117 +388,20 @@
                  focus:border-accent"></textarea>
       </div>
 
-      <!-- Deck options: one card per buildable deck, not a spreadsheet row -->
-      <div *ngIf="options().length" class="space-y-4">
-        <div *ngFor="let b of bracketsInOptions()">
-          <div class="flex items-baseline gap-2 mb-2">
-            <span class="px-2 py-0.5 rounded border text-xs font-semibold"
-                  [class.bg-ok]="b <= 2" [class.text-bg]="b <= 2"
-                  [class.bg-warn]="b === 3"
-                  [class.bg-accent]="b >= 4">Bracket {{ b }}</span>
-            <span class="text-xs text-muted">{{ optionsForBracket(b)[0].bracketLabel }}</span>
-          </div>
+      <!-- Deck options, one card per buildable deck. The grouping and the
+           caveats about Score travel with the grid rather than the shell. -->
+      <app-deck-options
+        [options]="options()"
+        [selected]="selectedOption()"
+        (pick)="pickOption($event)" />
 
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div *ngFor="let o of optionsForBracket(b)"
-                 (click)="pickOption(o)"
-                 class="bg-panel border rounded-xl p-3 cursor-pointer transition-colors"
-                 [class.border-accent]="selectedOption() === o"
-                 [class.border-border2]="selectedOption() !== o">
-
-              <div class="flex items-baseline justify-between gap-2">
-                <div>
-                  <div class="text-sm">{{ o.strategyName }}</div>
-                  <div *ngIf="o.strategyKey === 'winners'" class="text-[10px] text-ok">
-                    from real winning decks
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <div class="text-sm text-accent2">{{ o.score | number:'1.3-3' }}</div>
-                  <div class="text-[10px] text-muted">€{{ o.totalPriceEur | number:'1.0-0' }}</div>
-                </div>
-              </div>
-
-              <!-- A glimpse of the actual deck. A row of numbers reads as a
-                   spreadsheet; the cards make it read as a deck you could play. -->
-              <div class="grid grid-cols-8 gap-1 mt-2">
-                <!-- Eager: these are eight thumbnails already on screen when the
-                     grid renders. Lazy-loading them left ragged holes where the
-                     observer had not fired yet, which read as missing cards. -->
-                <img *ngFor="let c of o.cards.slice(0, 8)"
-                     [src]="c.imageUrl || api.scryfallImageUrl(c.oracleId)"
-                     [alt]="c.name" [title]="c.name" loading="eager"
-                     class="w-full aspect-[5/7] rounded object-cover bg-bg" />
-              </div>
-
-              <div class="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11px] text-muted">
-                <span>{{ o.quotas.lands }} lands</span>
-                <span>{{ o.quotas.ramp }} ramp</span>
-                <span>{{ o.quotas.draw }} draw</span>
-                <span>{{ o.quotas.removal }} removal</span>
-                <span>{{ o.quotas.creatures }} creatures</span>
-                <span *ngIf="o.themeMatchCount != null" class="text-accent">
-                  {{ o.themeMatchCount }}/{{ o.themeCandidateCount }} on-theme
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <p class="text-[11px] text-muted px-1 leading-snug">
-          Click a deck to load its 99 cards below, where you can export or save
-          it. Score is the mean card score over nonland cards: it compares
-          strategies <em>within</em> a bracket but not across them, since a
-          higher bracket may use cards a lower one is forbidden. It also measures
-          card strength rather than deck coherence, which is why a ramp-heavy
-          profile full of cheap mana rocks can sit below a flashier one.
-        </p>
-      </div>
-
-      <!-- Discover results -->
-      <div *ngIf="mode() === 'discover' && picks().length" class="space-y-2">
-        <div *ngFor="let p of picks()"
-             class="bg-panel border border-border2 rounded-xl p-3 flex items-center gap-3
-                    hover:border-accent/50">
-          <img *ngIf="p.imageUrl" [src]="p.imageUrl" [alt]="p.name"
-               class="w-12 h-12 rounded object-cover shrink-0" loading="lazy" />
-          <div class="min-w-0 flex-1">
-            <div class="text-sm truncate">{{ p.name }}</div>
-            <div class="text-[11px] text-muted">
-              {{ p.deckCount }} tournament decks ·
-              {{ p.tournamentWins }}-{{ p.tournamentLosses }} ·
-              {{ p.topCutCount }} top cuts
-            </div>
-          </div>
-          <div class="text-right shrink-0">
-            <div class="text-sm text-accent2">{{ p.adjustedWinRate | percent:'1.0-1' }}</div>
-            <div class="text-[10px] text-muted">
-              conf. floor<span *ngIf="p.winRate"> · raw {{ p.winRate | percent:'1.0-0' }}</span>
-            </div>
-          </div>
-          <div class="text-right shrink-0 w-24">
-            <div class="text-sm">€{{ p.minDeckPriceEur | number:'1.0-0' }}</div>
-            <div class="text-[10px] text-muted">cheapest build</div>
-          </div>
-          <div class="px-2 py-1 rounded border text-xs shrink-0"
-               [class.bg-ok]="p.estimatedBracket <= 2" [class.text-bg]="p.estimatedBracket <= 2"
-               [class.bg-warn]="p.estimatedBracket === 3"
-               [class.bg-accent]="p.estimatedBracket >= 4"
-               [title]="p.maxGameChangers + ' Game Changer(s) in its decks — bracket floor, combos not counted'">
-            B{{ p.estimatedBracket }}
-          </div>
-          <button (click)="buildFromPick(p)"
-                  class="shrink-0 bg-accent/20 border border-accent/40 text-accent rounded
-                         px-3 py-1.5 text-xs hover:bg-accent/30">
-            Build
-          </button>
-        </div>
-      </div>
-
-      <p *ngIf="mode() === 'discover' && !picks().length && !loading()"
-         class="text-sm text-muted text-center py-8">
-        Set a bracket and budget, then hit “Find commanders”.
-      </p>
+      <!-- Discover results. Presentation only: the filters and the request stay
+           in the shell, this renders rows and reports which one was chosen. -->
+      <app-discover-results
+        *ngIf="mode() === 'discover'"
+        [picks]="picks()"
+        [loading]="loading()"
+        (chosen)="buildFromPick($event)" />
 
       <!-- Card grid -->
       <mtg-card-grid *ngIf="mode() !== 'discover'" [cards]="cards()"></mtg-card-grid>

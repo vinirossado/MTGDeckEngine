@@ -17,20 +17,27 @@ import type {
 } from './api/api.types';
 import { CardGridComponent } from './components/card-grid.component';
 import { DeckPrimerComponent } from './components/deck-primer.component';
-
-interface Preset {
-  key: string;
-  label: string;
-  description: string;
-  run: () => void;
-}
+import { DeckOptionsComponent } from './components/deck-options.component';
+import { DiscoverResultsComponent } from './components/discover-results.component';
+import {
+  CommanderMetaStripComponent,
+  FormatMetaStripComponent,
+} from './components/meta-strip.component';
+import { commanderPresets, formatPresets, type Preset } from './presets';
+import { buildDecklistText, countDecklistLines, resolveCommanderName } from './decklist';
+import { BRACKET_OPTIONS, THEME_OPTIONS } from './picker-options';
 
 type Mode = 'commander' | 'format' | 'discover' | 'primer';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule, CardGridComponent, DeckPrimerComponent, DecimalPipe, PercentPipe],
+  imports: [
+    CommonModule, FormsModule, DecimalPipe, PercentPipe,
+    CardGridComponent, DeckPrimerComponent,
+    CommanderMetaStripComponent, FormatMetaStripComponent,
+    DeckOptionsComponent, DiscoverResultsComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
 })
@@ -62,17 +69,7 @@ export class AppComponent {
   readonly themes = signal<Set<string>>(new Set<string>());
 
   /** Keys must match DeckTheme.All on the server. */
-  readonly themeOptions = [
-    { key: 'wheel',      label: 'Wheels' },
-    { key: 'lifedrain',  label: 'Life drain' },
-    { key: 'tokens',     label: 'Tokens' },
-    { key: 'storm',      label: 'Storm' },
-    { key: 'stax',       label: 'Stax' },
-    { key: 'blink',      label: 'Blink' },
-    { key: 'sacrifice',  label: 'Sacrifice' },
-    { key: 'counters',   label: '+1/+1 counters' },
-    { key: 'graveyard',  label: 'Graveyard' },
-  ];
+  readonly themeOptions = THEME_OPTIONS;
 
   readonly options        = signal<DeckOption[]>([]);
   readonly selectedOption = signal<DeckOption | null>(null);
@@ -84,45 +81,15 @@ export class AppComponent {
    * instant and always matches what is displayed — asking the API to rebuild
    * could return a different list, since prices move between calls.
    */
-  readonly decklistText = computed(() => {
-    const d = this.deck();
-    if (!d) return '';
-
-    const counts = new Map<string, number>();
-    for (const card of d.cards) {
-      const name = (card.name ?? '').trim();
-      if (!name) continue;
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-
-    const lines = [...counts.entries()]
-      .sort(([a], [b]) => a.localeCompare(b, 'en'))
-      .map(([name, n]) => `${n} ${name}`);
-
-    // The blank line before the commander is what tells importers it belongs in
-    // the command zone rather than the 99.
-    const commander = this.commanderName();
-    return commander
-      ? `${lines.join('\n')}\n\n1 ${commander}\n`
-      : `${lines.join('\n')}\n`;
-  });
-
-  readonly decklistLineCount = computed(
-    () => this.decklistText().split('\n').filter(l => l.trim().length > 0).length,
+  readonly decklistText = computed(
+    () => this.deck()
+      ? buildDecklistText(
+          this.deck()!.cards,
+          resolveCommanderName(this.deck(), this.slug(), this.commanders()))
+      : '',
   );
 
-  /**
-   * Printed name of the deck's commander. Comes from the API response rather
-   * than the commander dropdown: that list is capped at 500 and sorted by play
-   * count, so a low-play commander is simply absent from it and the export
-   * would silently lose its command-zone block.
-   */
-  private commanderName(): string | null {
-    const d = this.deck();
-    if (d?.commanderName) return d.commanderName;
-    const slug = d?.commanderSlug ?? this.slug();
-    return this.commanders().find(c => c.commanderSlug === slug)?.name ?? null;
-  }
+  readonly decklistLineCount = computed(() => countDecklistLines(this.decklistText()));
 
   toggleDecklist(): void {
     this.showDecklist.set(!this.showDecklist());
@@ -162,14 +129,7 @@ export class AppComponent {
   readonly discoverBudget  = signal<number | null>(200);
   readonly minDeckCount    = signal<number>(3);
 
-  readonly bracketOptions = [
-    { value: null, label: 'Any bracket' },
-    { value: 1, label: '1 — Exhibition' },
-    { value: 2, label: '2 — Core' },
-    { value: 3, label: '3 — Upgraded' },
-    { value: 4, label: '4 — Optimized' },
-    { value: 5, label: '5 — cEDH' },
-  ];
+  readonly bracketOptions = BRACKET_OPTIONS;
 
   readonly title = computed(() => {
     switch (this.mode()) {
@@ -179,65 +139,11 @@ export class AppComponent {
     }
   });
 
-  // Preset queries shown as buttons. Each one calls a Phase 1+ endpoint
-  // we built on the API side; the result populates `cards` or `deck`.
-  // Filtered to the active mode (commander vs format) by `presets()` below.
-  readonly commanderPresets: Preset[] = [
-    {
-      key: 'top-staples',
-      label: 'Top 25 staples (no basics)',
-      description: 'Highest-inclusion cards, basic lands excluded.',
-      run: () => this.runRecs({ excludeBasicLands: true, limit: 25 }),
-    },
-    {
-      key: 'budget-under-5',
-      label: 'Best under €5',
-      description: 'Top-inclusion cards capped at €5 each.',
-      run: () => this.runRecs({ maxPriceEur: 5, excludeBasicLands: true, limit: 25 }),
-    },
-    {
-      key: 'top4-cedh',
-      label: 'Top 4 tournament cards under €5',
-      description: 'Cards from Top-4 finishing decks (tournament source).',
-      run: () =>
-        this.runRecs({
-          source: 'Tournament',
-          maxPlacement: 4,
-          maxPriceEur: 5,
-          excludeBasicLands: true,
-          limit: 25,
-        }),
-    },
-    {
-      key: 'high-synergy',
-      label: 'High-synergy archetype glue',
-      description: "Cards more common in *this* commander's decks than the meta.",
-      run: () => this.runRecs({ minSynergy: 0.4, excludeBasicLands: true, limit: 25 }),
-    },
-  ];
-
-  readonly formatPresets: Preset[] = [
-    {
-      key: 'format-staples',
-      label: 'Top 25 format staples',
-      description: 'Most-played cards in this format (any placement).',
-      run: () => this.runFormatStaples({ minDeckCount: 1, limit: 25 }),
-    },
-    {
-      key: 'format-top8-under-10',
-      label: 'Top 8 cards under €10',
-      description: 'Cards in Top-8 finishing decks, capped at €10 each.',
-      run: () =>
-        this.runFormatStaples({ maxPlacement: 8, maxPriceEur: 10, minDeckCount: 1, limit: 25 }),
-    },
-    {
-      key: 'format-budget-under-5',
-      label: 'Budget gems under €5',
-      description: 'Cheap cards that still appear in winning lists.',
-      run: () =>
-        this.runFormatStaples({ maxPriceEur: 5, minDeckCount: 2, limit: 30 }),
-    },
-  ];
+  // Preset queries shown as buttons, defined in ./presets.ts. Each closes over
+  // one of this component's runners: the preset picks the filters, the
+  // component owns how a query is issued.
+  readonly commanderPresets: Preset[] = commanderPresets(f => this.runRecs(f));
+  readonly formatPresets: Preset[] = formatPresets(o => this.runFormatStaples(o));
 
   readonly presets = computed(() =>
     this.mode() === 'commander' ? this.commanderPresets : this.formatPresets,
@@ -546,14 +452,6 @@ export class AppComponent {
   }
 
   /** Distinct brackets present, so the template can group without a pipe. */
-  bracketsInOptions(): number[] {
-    return [...new Set(this.options().map(o => o.bracket))].sort((a, b) => a - b);
-  }
-
-  optionsForBracket(bracket: number): DeckOption[] {
-    return this.options().filter(o => o.bracket === bracket);
-  }
-
   toggleTheme(key: string): void {
     const next = new Set(this.themes());
     if (!next.delete(key)) next.add(key);
