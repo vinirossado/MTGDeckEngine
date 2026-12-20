@@ -93,6 +93,88 @@ public class CardFunctionTests
     public void Recognises_each_label(string oracle, CardFunction expected)
         => Assert.True(CardFunctions.Classify("Artifact", oracle, 2).HasFlag(expected));
 
+    // ---- the labels a card does NOT get ----
+
+    [Fact]
+    public void A_card_whose_text_says_nothing_gets_no_labels_at_all()
+    {
+        // The invalid partition for every pattern at once, and the single
+        // highest-yield case in this file. Each label is a regex; a regex
+        // reduced to the empty string matches everything, so any pattern that
+        // loses its body starts labelling every card. `HasFlag` cannot see
+        // that — only asking for the exact set can.
+        Assert.Equal(CardFunction.None,
+            CardFunctions.Classify("Creature — Bear", "", 2m));
+    }
+
+    [Theory]
+    // Exact label sets, not HasFlag. Each card is chosen to sit in as few
+    // categories as possible so a spurious label shows up as a failure.
+    [InlineData("Artifact", "{T}: Add {C}{C}.", 1,
+        CardFunction.ManaProduction)]
+    [InlineData("Sorcery", "Draw two cards.", 3,
+        CardFunction.CardAdvantage)]
+    [InlineData("Sorcery", "Search your library for a card, then shuffle.", 2,
+        CardFunction.Tutor)]
+    [InlineData("Instant", "Counter target spell.", 2,
+        CardFunction.Interaction)]
+    [InlineData("Artifact", "{1}, {T}: Untap target permanent.", 1,
+        CardFunction.Untapper)]
+    [InlineData("Sorcery", "Return target creature card from your graveyard to the battlefield.", 3,
+        CardFunction.Recursion)]
+    [InlineData("Enchantment", "Players can't untap more than two lands during their untap steps.", 4,
+        CardFunction.Stax)]
+    [InlineData("Sorcery", "Put a +1/+1 counter on target creature.", 1,
+        CardFunction.CounterMatters)]
+    // two labels, both earned
+    [InlineData("Artifact", "Sacrifice a creature: Add {C}{C}.", 3,
+        CardFunction.ManaProduction | CardFunction.SacrificeOutlet)]
+    [InlineData("Sorcery", "Each player discards their hand, then draws seven cards.", 3,
+        CardFunction.CardAdvantage | CardFunction.WheelEffect)]
+    public void A_cards_labels_are_exactly_these(
+        string typeLine, string oracle, int manaValue, CardFunction expected)
+        => Assert.Equal(expected, CardFunctions.Classify(typeLine, oracle, manaValue));
+
+    [Theory]
+    // Free to deploy has three independent routes, so `||` must stay `||`: with
+    // `&&` a card needs to be a land AND cost nothing AND be suspended, which
+    // no card is.
+    [InlineData("Land — Forest", "{T}: Add {G}.", null)]          // the type line alone
+    [InlineData("Artifact", "{T}, Sacrifice this artifact: Add one mana of any color.", 0)]
+    [InlineData("Artifact", "Suspend 3—{1}\n{T}: Add {C}{C}.", 3)]
+    public void Each_route_to_free_to_deploy_works_on_its_own(
+        string typeLine, string oracle, int? manaValue)
+        => Assert.True(CardFunctions
+            .Classify(typeLine, oracle, manaValue)
+            .HasFlag(CardFunction.FreeToDeploy));
+
+    [Theory]
+    // The boundary on the mana-production guard: the flag is set when a card
+    // nets at least one mana, and a fixer that nets zero is not acceleration.
+    [InlineData("{5}, {T}: Add five mana in any combination of colors.", false)]
+    [InlineData("{4}, {T}: Add five mana in any combination of colors.", true)]
+    public void Only_a_card_that_nets_mana_is_labelled_as_producing_it(
+        string oracle, bool produces)
+        => Assert.Equal(produces, CardFunctions
+            .Classify("Land", oracle, 0m)
+            .HasFlag(CardFunction.ManaProduction));
+
+    // ---- describe ----
+
+    [Fact]
+    public void Describe_lists_only_the_labels_a_card_has()
+        => Assert.Equal(["ManaProduction"], CardFunctions.Describe(CardFunction.ManaProduction));
+
+    [Fact]
+    public void Describe_of_nothing_is_empty()
+        => Assert.Empty(CardFunctions.Describe(CardFunction.None));
+
+    [Fact]
+    public void Describe_names_every_label_of_a_card_with_several()
+        => Assert.Equal(
+            ["ManaProduction", "Tutor"],
+            CardFunctions.Describe(CardFunction.ManaProduction | CardFunction.Tutor));
+
     // ---- similarity ----
 
     [Fact]

@@ -17,6 +17,7 @@
       "Models/VerdictValidator.cs",
       "Models/SwapSelection.cs",
       "Models/UpgradeScorer.cs",
+      "Models/CardFunction.cs",
       "Models/CandidateVerdict.cs",
       "Models/DeckTextExporter.cs",
       "Models/DeckListParser.cs",

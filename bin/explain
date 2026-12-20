@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Show — and optionally run — the SPARQL an API endpoint would issue for a
+# given request. The queries are generated from your parameters (budget,
+# bracket, price caps), so a static file in queries/ cannot stand in for them.
+#
+# Usage:
+#   bin/explain '/api/commanders/xyris-the-writhing-storm/build-deck?totalBudgetEur=120&maxBracket=3'
+#   bin/explain '/api/commanders/discover?maxBracket=3&maxBudgetEur=200' --run
+#   bin/explain '/api/commanders/xyris-the-writhing-storm/meta' --save out/
+#
+# Endpoints supporting explain: /recommendations, /build-deck, /meta, /discover.
+#
+# $API_BASE overrides http://localhost:5050.
+
+set -euo pipefail
+
+path="${1:-}"
+mode="${2:-show}"
+target="${3:-}"
+base="${API_BASE:-http://localhost:5050}"
+
+if [ -z "$path" ]; then
+    sed -n '2,14p' "$0" | sed 's/^# \?//'
+    exit 2
+fi
+
+# Append explain=true with the right separator for the existing query string.
+sep="?"; case "$path" in *\?*) sep="&";; esac
+url="${base}${path}${sep}explain=true"
+
+doc=$(curl -sS "$url")
+
+if [ -z "$doc" ] || ! grep -q '^# =====' <<<"$doc"; then
+    echo "No SPARQL returned. Does that endpoint support explain?" >&2
+    echo "$doc" >&2
+    exit 1
+fi
+
+case "$mode" in
+  show)
+    echo "$doc"
+    ;;
+
+  --run)
+    # One document can hold several queries; run each in turn.
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    awk -v dir="$tmp" '
+        /^# ===== / { name=$3; file=sprintf("%s/%02d-%s.sparql", dir, ++n, name) }
+        file { print > file }
+    ' <<<"$doc"
+
+    for f in "$tmp"/*.sparql; do
+        echo "───── $(basename "$f" .sparql) ─────"
+        bin/sparql "$f"
+        echo
+    done
+    ;;
+
+  --save)
+    [ -n "$target" ] || { echo "--save needs a directory" >&2; exit 2; }
+    mkdir -p "$target"
+    awk -v dir="$target" '
+        /^# ===== / { name=$3; file=sprintf("%s/%02d-%s.sparql", dir, ++n, name) }
+        file { print > file }
+    ' <<<"$doc"
+    ls -1 "$target"/*.sparql
+    ;;
+
+  *)
+    echo "Unknown mode: $mode (expected --run or --save)" >&2
+    exit 2
+    ;;
+esac

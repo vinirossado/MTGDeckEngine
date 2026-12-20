@@ -1,4 +1,11 @@
+# Build output in any project directory. The repo's own top-level bin/ holds
+# scripts (bin/test, bin/explain, bin/sparql) and is re-included below — the
+# bare `bin/` rule had been quietly keeping all three out of the repository
+# while CLAUDE.md documented them.
 bin/
+!/bin/
+/bin/*.dll
+/bin/*.pdb
 obj/
 *.user
 .vs/

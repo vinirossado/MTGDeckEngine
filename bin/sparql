@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run a SPARQL query file against the local Fuseki and pretty-print the result.
+#
+# Usage:
+#   bin/sparql queries/top-by-inclusion.sparql
+#   bin/sparql queries/top-by-inclusion.sparql https://staging.example/sparql
+#
+# Defaults to http://localhost:3030/mtg/sparql. Override with $SPARQL_ENDPOINT
+# or by passing the endpoint as the second arg.
+
+set -euo pipefail
+
+file="${1:-}"
+endpoint="${2:-${SPARQL_ENDPOINT:-http://localhost:3030/mtg/sparql}}"
+
+if [ -z "$file" ] || [ ! -f "$file" ]; then
+    echo "Usage: $0 <query.sparql> [endpoint]" >&2
+    exit 2
+fi
+
+query=$(cat "$file")
+
+# SELECT/ASK → results+json   |   CONSTRUCT/DESCRIBE → turtle
+accept="application/sparql-results+json"
+if echo "$query" | grep -qiE '^\s*(CONSTRUCT|DESCRIBE)'; then
+    accept="text/turtle"
+fi
+
+response=$(curl -sS -X POST "$endpoint" \
+    -H "Content-Type: application/sparql-query" \
+    -H "Accept: $accept" \
+    --data-binary "$query")
+
+if echo "$query" | grep -qiE '^\s*(CONSTRUCT|DESCRIBE)'; then
+    echo "$response"
+else
+    echo "$response" | jq
+fi

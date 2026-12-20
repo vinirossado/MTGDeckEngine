@@ -715,10 +715,34 @@ verdict in it.
 
 ### Mutation testing, and the two bugs it found
 
-`dotnet stryker` runs from `src/MtgDeckEngine.Core/` against the committed
-`stryker-config.json`, which breaks below 80% (rule 02). Reports land in
-`StrykerOutput/` and are gitignored — the config is the reproducible part, the
-report is a measurement.
+Rule 02 wants mutation measured **with** the tests rather than in a separate
+ritual, so the gate is part of the suite:
+
+```bash
+bin/test                 # tests + mutation gate, with a PASS/FAIL/BLOCKED verdict
+bin/test --fast          # tests only, for the inner loop (~4s against ~2min)
+bin/test --mutation-only
+bin/test --coverage      # the other axis of rule 02
+```
+
+**`bin/test` rather than a target on `dotnet test`, and that is a measured
+decision, not a preference.** An `AfterTargets="VSTest"` hook in
+`MtgDeckEngine.UnitTests.csproj` was the first attempt and it **deadlocks**:
+Stryker builds and runs the very test project it is measuring, so firing it from
+inside that project's own test run goes nowhere. The nested run produced no
+output at all and sat for eleven minutes against the 1m13s the same gate takes
+standalone.
+
+A missing tool prints `VERDICT: BLOCKED` with the install command and exits
+non-zero — never a silent `PASS` (rule 03). Note `bin/` had to be un-ignored:
+the repo's first `.gitignore` line was the stock `bin/`, which had been quietly
+keeping `bin/explain` and `bin/sparql` out of the repository while this file
+documented them.
+
+It runs from `src/MtgDeckEngine.Core/` against the committed
+`stryker-config.json`, which breaks below 80%. Reports land in `StrykerOutput/`
+and are gitignored — the config is the reproducible part, the report is a
+measurement.
 
 The config's `mutate` list is a **ratchet, not the module**: rule 02 gates the
 module a change touched and books untouched area as debt, so a file joins the
@@ -730,7 +754,8 @@ and it is specific:
 |---:|---|---|
 | 24.6% | `Brackets/GameChangers.cs` | 52 survivors; mostly the category table |
 | 30.4% | `Brackets/BracketEvaluator.cs` | |
-| 54.3% | `Models/CardFunction.cs` | 56 survivors. **Touched this session** |
+| 47.1% | `Models/DeckBuildQuotas.cs` | |
+| 48.1% | `Brackets/DeckTheme.cs` | |
 | 0% | `Models/PrimerDocument.cs` | 31 mutants, no coverage at all |
 
 **`UpgradeScorer` was the sharpest item and is now 98.57%**, up from 12.7%. What
@@ -739,6 +764,33 @@ compared two *different* cards, and a comparison between two cards cannot pin a
 term, because flipping any `score +=` to `score -=` moves both sides and the
 inequality survives. `UpgradeScorerTermTests` holds everything constant and
 varies one input, asserting the direction each term is documented to push.
+
+**`CardFunction` went 54.3% to 82.7%** by the same move in a different shape:
+the label test used `HasFlag`, which stays true when a mutant *adds* a label. A
+regex reduced to the empty string matches everything, so the highest-yield case
+in the file is a card with no text at all asserting the exact set is `None` —
+one assertion over about thirty mutants. Beyond that, each label is an
+alternation (Stax has seven branches) and a wording per branch is what makes
+deleting a branch observable; `CardFunctionWordingTests` is that list, and
+doubles as the record of which wordings the classifier recognises.
+
+Three things it taught about the classifier itself:
+
+- `RegexOptions.Singleline` on the wheel and recursion patterns buys nothing on
+  any card in the index. It is asserted with a synthetic multi-line clause,
+  because otherwise the option is invisible and removing it breaks nothing.
+- The cost-reduction and wheel patterns each have a branch reachable only by a
+  wording that *omits* a word the other branch needs — "Artifacts you cast cost
+  {1} less" never says "spell", Windfall never says "each player … draws".
+- Three branches of `ConditionalTapPattern` are genuinely unreachable, because
+  the check reads only the sentence holding "enters tapped" and no printed card
+  puts those phrases there. Named as an exemption rather than reached by an
+  invented card, which would have asserted against the sentence rule.
+
+**About 14 survivors per classifier are structurally unkillable**: `f |= Label`
+mutated to `f ^= Label` is identical when each flag is set at most once, which
+is exactly how `Classify` is written. The achievable ceiling there is ~94%, not
+100%.
 
 Two details from doing it:
 

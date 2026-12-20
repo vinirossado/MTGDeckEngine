@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Run the test suite, including the mutation gate.
+#
+# Rule 02 wants coverage and mutation measured together, so this is the one
+# command: unit tests, then Stryker against src/MtgDeckEngine.Core with the
+# committed stryker-config.json (breaks below 80%).
+#
+# Usage:
+#   bin/test              # tests + mutation gate
+#   bin/test --fast       # tests only, for the inner loop (~3s vs ~90s)
+#   bin/test --coverage   # tests + coverage, no mutation
+#   bin/test --mutation-only
+#
+# Why this is a script and not an MSBuild target on `dotnet test`: Stryker
+# builds and runs the very test project it is measuring, so firing it from
+# inside that project's own test run deadlocks. Measured, not assumed — the
+# nested run produced no output and sat for eleven minutes.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+# Overridable so the BLOCKED branch is testable without uninstalling anything.
+STRYKER="${STRYKER:-${HOME}/.dotnet/tools/dotnet-stryker}"
+
+run_tests() {
+  echo "==> dotnet test"
+  dotnet test --nologo -v q
+}
+
+run_coverage() {
+  echo "==> dotnet test --collect:\"XPlat Code Coverage\""
+  dotnet test --nologo -v q --collect:"XPlat Code Coverage"
+}
+
+run_mutation() {
+  if [ ! -x "$STRYKER" ]; then
+    echo
+    echo "VERDICT: BLOCKED"
+    echo "dotnet-stryker not found at $STRYKER."
+    echo "Install with: dotnet tool install -g dotnet-stryker"
+    echo "The mutation axis of rule 02 was NOT measured; this is not a PASS."
+    return 2
+  fi
+  echo
+  echo "==> mutation gate (rule 02, break at 80%)"
+  ( cd src/MtgDeckEngine.Core && STRYKER_RUNNING=1 "$STRYKER" )
+}
+
+case "${1:-}" in
+  --fast)          run_tests; exit $? ;;
+  --coverage)      run_coverage; exit $? ;;
+  --mutation-only) run_mutation; exit $? ;;
+  "")              ;;
+  *) echo "unknown option: $1"; sed -n '2,17p' "$0"; exit 64 ;;
+esac
+
+run_tests || exit $?
+run_mutation
+mutation=$?
+
+echo
+# Three terminal states, per rule 03 — BLOCKED is not PASS.
+case $mutation in
+  0) echo "VERDICT: PASS" ;;
+  2) ;;                      # run_mutation already printed BLOCKED
+  *) echo "VERDICT: FAIL" ;;
+esac
+exit $mutation
