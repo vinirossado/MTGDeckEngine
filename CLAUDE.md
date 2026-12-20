@@ -754,6 +754,48 @@ this size needs more than that, so the same request was run before and after:
 Xyris at EUR 300, `maxBracket=3`, `themes=wheel` returns 99 cards, EUR 299.74,
 Bracket 2, theme 30 of 32, and the same ten wheels. Identical.
 
+### Controller tests go through the pipe, and found a 406
+
+The nine controllers had no tests. They are thin — validate, delegate — so the
+part worth testing is not their bodies but everything around them: that a URL
+routes, that a query string binds to the parameter it claims to, that a bad
+request comes back 400 rather than 500, that an export is `text/plain`, and that
+an enum serialises by name. None of that is reachable from a unit test holding a
+controller instance, because none of it is in the controller. Rule 04's "test
+the rule and the transition, not the plumbing", read from the other side: a
+controller *is* plumbing, so the only honest test of one goes through the pipe.
+
+`ApiFactory` boots the real app in-process (`WebApplicationFactory<Program>`,
+which `Program.cs` already supported) in about 300 ms, with three
+substitutions: the graph goes in-memory, `IBracketService` becomes the offline
+`LocalBracketService`, and every `IHostedService` is removed so a test run does
+not begin by downloading Scryfall.
+
+**The first run found a real defect.** Two endpoints carried
+`[Produces("text/plain")]` and returned `BadRequest(new { error = … })`. The
+attribute constrains content negotiation, which then refuses the JSON object —
+so a caller sending an empty `deckList` got **406 Not Acceptable with no body**
+instead of 400 saying what was wrong. The guard ran, produced the right result,
+and the framework discarded it. `CommandersController` was unaffected because
+its messages are plain strings, which `StringOutputFormatter` can write as
+text/plain — the same bug hid behind that difference. Fixed by dropping the
+negotiation constraint and keeping the documentation as
+`[ProducesResponseType]`; the success path sets its own content type on the
+`ContentResult`, so the attribute bought nothing but the bug. Verified by
+putting it back: two tests fail, both naming the endpoint.
+
+**Two guards are unreachable over HTTP, and are named rather than covered.**
+`IngestController` rejects a slug containing `/` or an empty slug — but a
+literal slash changes the route, an encoded one arrives still encoded, and an
+empty segment does not match `{slug}` at all. A space, by contrast, arrives
+decoded, which is why that half of the same guard does fire. The branches stay
+as defence for non-HTTP callers.
+
+**The ingest endpoint is tested only on its refusals.** Past the guard it calls
+EDHREC and Scryfall for real, and `IngestionOrchestrator` is a concrete class
+with no interface to substitute, so asserting the accepted side would be
+intermittence contracted. Testing the guard is the controller's part anyway.
+
 ### Integration tests: a real Fuseki, in a container
 
 `tests/MtgDeckEngine.IntegrationTests` runs against Jena in Docker via

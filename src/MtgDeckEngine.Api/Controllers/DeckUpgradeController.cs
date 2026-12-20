@@ -37,7 +37,12 @@ public sealed class DeckUpgradeController(IDeckUpgradeService upgrades) : Contro
     /// straight into a file and imported.
     /// </summary>
     [HttpPost("upgrade/export")]
-    [Produces("text/plain")]
+    // Not [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]: that constrains content negotiation, and a
+    // validation failure here returns a JSON object, which negotiation then
+    // refuses — the caller got 406 with no body instead of 400 explaining the
+    // mistake. The success path sets its own content type on the ContentResult,
+    // so the attribute bought nothing but the bug.
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
     public async Task<IActionResult> UpgradeExport(
         [FromBody] DeckUpgradeRequest request,
         CancellationToken ct = default)

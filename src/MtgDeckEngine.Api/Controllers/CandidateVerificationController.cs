@@ -22,7 +22,12 @@ public sealed class CandidateVerificationController(
     /// clipboard: `bin/verify ... | pbcopy`.
     /// </summary>
     [HttpPost("verify-candidates")]
-    [Produces("text/plain")]
+    // Not [Produces("text/plain")]: that constrains content negotiation, and a
+    // validation failure here returns a JSON object, which negotiation then
+    // refuses — the caller got 406 with no body instead of 400 explaining the
+    // mistake. The success path sets its own content type on the ContentResult,
+    // so the attribute bought nothing but the bug.
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK, "text/plain")]
     public async Task<IActionResult> Build(
         [FromBody] VerifyCandidatesRequest request,
         CancellationToken ct = default)
