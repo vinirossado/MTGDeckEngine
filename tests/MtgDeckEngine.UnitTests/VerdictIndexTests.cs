@@ -198,4 +198,66 @@ public class VerdictIndexTests
                 "you may pay 2 life. If you don't, it enters tapped",
                 duplicates: "wheel")).ReasonFor("Breeding Pool")!,
             StringComparison.Ordinal);
+
+    // ---- gaps mutation testing found ----
+
+    [Fact]
+    public void An_index_with_no_verdicts_reports_itself_empty()
+    {
+        Assert.True(VerdictIndex.Empty.IsEmpty);
+        Assert.False(Index(Verdict("Breeding Pool", "keep",
+            "you may pay 2 life. If you don't, it enters tapped")).IsEmpty);
+    }
+
+    [Fact]
+    public void A_verdict_with_nothing_wrong_reads_as_a_bare_confirmation()
+    {
+        // Every condition fine and nothing to report: the reason must not end up
+        // as "confirmed on review: " with an empty list after the colon.
+        var reason = Index(Verdict("Breeding Pool", "keep",
+            "you may pay 2 life. If you don't, it enters tapped",
+            castableByTurn: 1)).ReasonFor("Breeding Pool")!;
+
+        Assert.DoesNotContain("review:", reason, StringComparison.Ordinal);
+        Assert.StartsWith("confirmed on review \u2014", reason, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("reject", "rejected on review")]
+    [InlineData("unsure", "flagged on review")]
+    [InlineData("keep", "confirmed on review")]
+    public void Each_standing_leads_its_reason_with_its_own_wording(string word, string lead)
+        => Assert.StartsWith(lead,
+            Index(Verdict("Breeding Pool", word,
+                "you may pay 2 life. If you don't, it enters tapped",
+                missing: word == "reject" ? ["something"] : null)).ReasonFor("Breeding Pool")!,
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void A_blank_entry_in_the_enabler_list_is_not_reported_as_a_condition()
+    {
+        // An answer padding the array with "" would otherwise produce "needs ".
+        var reason = Index(Verdict("Breeding Pool", "unsure",
+            "you may pay 2 life. If you don't, it enters tapped",
+            missing: ["", "   ", "a real condition"])).ReasonFor("Breeding Pool")!;
+
+        Assert.Contains("needs a real condition", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("needs;", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("needs \u2014", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_verdict_that_cannot_be_deployed_at_all_says_so()
+        => Assert.Contains("this deck cannot deploy it",
+            Index(Verdict("Breeding Pool", "reject",
+                "you may pay 2 life. If you don't, it enters tapped",
+                castableByTurn: null)).ReasonFor("Breeding Pool")!,
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void The_quote_closes_every_reason_whatever_the_standing()
+        => Assert.EndsWith("\u201d",
+            Index(Verdict("Breeding Pool", "keep",
+                "you may pay 2 life. If you don't, it enters tapped")).ReasonFor("Breeding Pool")!,
+            StringComparison.Ordinal);
 }

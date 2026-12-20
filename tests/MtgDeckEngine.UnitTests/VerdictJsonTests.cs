@@ -66,4 +66,55 @@ public class VerdictJsonTests
     [Fact]
     public void An_empty_array_is_readable_and_empty()
         => Assert.Empty(VerdictJson.Parse("[]"));
+
+    [Theory]
+    // A bracket in the prose is the case that matters: anchoring on the FIRST
+    // one parses the prose, fails, and discards an answer that was there.
+    [InlineData("Here are the verdicts [one per candidate, as asked]:\n\n")]
+    [InlineData("[note] ")]
+    [InlineData("{see below} and also [this]\n")]
+    public void A_bracket_in_the_prose_before_the_answer_does_not_derail_it(string preamble)
+        => Assert.Single(VerdictJson.Parse(preamble + One));
+
+    [Theory]
+    // The boundary on MaxStarts (8), which nothing pinned: seven junk brackets
+    // leave the answer reachable on the eighth attempt, eight do not. Stated as
+    // a limit rather than hidden — a payload past it loses an answer that is
+    // really there.
+    [InlineData(7, 1)]
+    [InlineData(8, 0)]
+    [InlineData(40, 0)]
+    public void The_scan_gives_up_after_a_bounded_number_of_false_starts(
+        int junkBrackets, int expected)
+    {
+        // Each stray '[' is its own failed start: "[[[…[" then the real array.
+        var payload = new string('[', junkBrackets) + One;
+        Assert.Equal(expected, VerdictJson.Parse(payload).Count);
+    }
+
+    [Fact]
+    public void An_unclosed_fence_still_yields_the_array()
+        => Assert.Single(VerdictJson.Parse($"```json\n{One}"));
+
+    private const string OneMinimal =
+        """[{"card":"Sol Ring","verdict":"keep","evidenceFromOracleText":"{T}: Add {C}{C}."}""";
+
+    [Fact]
+    public void A_trailing_comma_inside_the_array_is_tolerated()
+        // JSON forbids it and generators emit it anyway.
+        => Assert.Single(VerdictJson.Parse(OneMinimal + ",]"));
+
+    [Fact]
+    public void A_comment_inside_the_payload_is_skipped()
+        => Assert.Single(VerdictJson.Parse(
+            OneMinimal + " /* judged against the deck list */ ]"));
+
+    [Fact]
+    public void The_first_array_property_wins_when_an_object_has_several()
+    {
+        // A later array is a different field, not a better guess at the same
+        // one. Without the break the last one would win.
+        var wrapped = $$"""{"verdicts": {{One}}, "alsoConsidered": [] }""";
+        Assert.Single(VerdictJson.Parse(wrapped));
+    }
 }

@@ -1,0 +1,28 @@
+{
+  "_comment": [
+    "Mutation gate for rule 02 (>= 80%). 'mutate' is a ratchet, not the whole",
+    "module: rule 02 gates the module a change touched and books untouched area",
+    "as debt, so a file joins this list once it clears the bar and never leaves.",
+    "Whole-module number, for the debt report:",
+    "  dotnet-stryker --mutate 'Models/**/*.cs' --mutate 'Brackets/**/*.cs' --mutate 'MtgVocab.cs' --break-at 0"
+  ],
+  "stryker-config": {
+    "project": "MtgDeckEngine.Core.csproj",
+    "test-projects": [ "../../tests/MtgDeckEngine.UnitTests/MtgDeckEngine.UnitTests.csproj" ],
+    "mutate": [
+      "Models/VerdictIndex.cs",
+      "Models/VerdictJson.cs",
+      "Models/VerdictValidator.cs",
+      "Models/SwapSelection.cs",
+      "Models/CandidateVerdict.cs",
+      "Models/DeckTextExporter.cs",
+      "Models/DeckListParser.cs",
+      "Models/PrimerCardLinker.cs",
+      "Brackets/BracketRules.cs",
+      "MtgVocab.cs"
+    ],
+    "reporters": [ "json", "progress" ],
+    "thresholds": { "high": 80, "low": 80, "break": 80 },
+    "concurrency": 4
+  }
+}

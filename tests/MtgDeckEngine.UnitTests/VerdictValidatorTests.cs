@@ -74,6 +74,62 @@ public class VerdictValidatorTests
             VerdictValidator.Check([Verdict("Sol Ring", evidence)],
                 Oracles(("Sol Ring", SolRingOracle))).Checks).Accepted);
 
+    [Theory]
+    // The boundary on MinEvidenceChars, which nothing pinned: 11 characters is
+    // the last quote rejected as too short, 12 the first accepted. Mutation
+    // found this — `<` survived being flipped to `<=` because every existing
+    // case sat three characters clear of the limit on one side or the other.
+    [InlineData(11, false)]
+    [InlineData(12, true)]
+    public void The_shortest_acceptable_quote_is_exactly_the_minimum(int length, bool accepted)
+    {
+        var oracle = new string('a', 40);
+        var quote = new string('a', length);
+
+        Assert.Equal(accepted, Assert.Single(
+            VerdictValidator.Check([Verdict("Filler", quote)],
+                Oracles(("Filler", oracle))).Checks).Accepted);
+    }
+
+    [Fact]
+    public void A_quote_too_long_for_the_message_is_shortened_rather_than_dropped()
+    {
+        // The problem text truncates at 60 characters. Worth a case because the
+        // reader needs enough of the quote to recognise which claim failed.
+        var quote = new string('z', 80);
+
+        var problem = Assert.Single(Assert.Single(
+            VerdictValidator.Check([Verdict("Sol Ring", quote)],
+                Oracles(("Sol Ring", SolRingOracle))).Checks).Problems);
+
+        Assert.Contains("...", problem, StringComparison.Ordinal);
+        Assert.Contains(new string('z', 57), problem, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // the truncation boundary itself: 60 passes through whole, 61 is cut
+    [InlineData(60, false)]
+    [InlineData(61, true)]
+    public void Only_a_quote_past_sixty_characters_is_truncated(int length, bool truncated)
+    {
+        var problem = Assert.Single(Assert.Single(
+            VerdictValidator.Check([Verdict("Sol Ring", new string('z', length))],
+                Oracles(("Sol Ring", SolRingOracle))).Checks).Problems);
+
+        Assert.Equal(truncated, problem.Contains("...", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    // Normalize collapses whitespace runs; leading and trailing whitespace is
+    // trimmed on both sides, so a quote padded either way still matches.
+    [InlineData("\t\t{T}: Add {C}{C}.")]
+    [InlineData("{T}: Add {C}{C}.\n\n")]
+    [InlineData("\n {T}:  Add {C}{C}. \t")]
+    public void Padding_on_either_end_of_the_quote_does_not_break_the_match(string evidence)
+        => Assert.True(Assert.Single(
+            VerdictValidator.Check([Verdict("Sol Ring", evidence)],
+                Oracles(("Sol Ring", SolRingOracle))).Checks).Accepted);
+
     [Fact]
     public void A_card_with_no_rules_text_cannot_be_quoted()
         => Assert.False(Assert.Single(
@@ -173,4 +229,41 @@ public class VerdictValidatorTests
         var kept = Assert.Single(result.Keep);
         Assert.Equal("Sol Ring", kept.Card);
     }
+
+    // ---- gaps mutation testing found ----
+
+    [Fact]
+    public void Unanswered_candidates_come_back_in_a_stable_order()
+    {
+        // One element cannot pin an ordering, so OrderBy survived being flipped
+        // to OrderByDescending. A report that reshuffles between runs makes two
+        // runs impossible to diff.
+        var result = VerdictValidator.Check(
+            [],
+            Oracles(("Zephyr Scribe", "x"), ("Arcane Signet", "y"), ("Mox Amber", MoxAmberOracle)));
+
+        Assert.Equal(["Arcane Signet", "Mox Amber", "Zephyr Scribe"], result.Unanswered);
+    }
+
+    [Fact]
+    public void A_quote_missing_a_space_the_card_has_is_not_a_quote()
+    {
+        // Normalize collapses runs of whitespace; it must not remove whitespace
+        // outright. With spaces stripped, "Addone mana" would match a card that
+        // says "Add one mana" — a paraphrase laundered into a citation. Every
+        // mutant in the whitespace branch survived until this case existed,
+        // because both sides go through the same function and a consistently
+        // wrong transformation still matches itself.
+        var result = VerdictValidator.Check(
+            [Verdict("Mox Amber", "Addone mana of any color among legendary")],
+            Oracles(("Mox Amber", MoxAmberOracle)));
+
+        Assert.False(Assert.Single(result.Checks).Accepted);
+    }
+
+    [Fact]
+    public void A_run_of_whitespace_in_the_card_still_matches_a_single_space()
+        => Assert.True(Assert.Single(VerdictValidator.Check(
+            [Verdict("Spaced", "Add one mana of any color")],
+            Oracles(("Spaced", "Add  one\tmana   of any color"))).Checks).Accepted);
 }

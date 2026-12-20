@@ -713,6 +713,76 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### Mutation testing, and the two bugs it found
+
+`dotnet stryker` runs from `src/MtgDeckEngine.Core/` against the committed
+`stryker-config.json`, which breaks below 80% (rule 02). Reports land in
+`StrykerOutput/` and are gitignored — the config is the reproducible part, the
+report is a measurement.
+
+The config's `mutate` list is a **ratchet, not the module**: rule 02 gates the
+module a change touched and books untouched area as debt, so a file joins the
+list once it clears the bar and never leaves. Ten files are on it, at **86.64%**
+(470 mutants, exit 0). The whole module is **61.30%** — that gap is the debt,
+and it is specific:
+
+| Score | File | Note |
+|---:|---|---|
+| 12.7% | `Models/UpgradeScorer.cs` | 55 survivors of 63. **Touched this session** |
+| 24.6% | `Brackets/GameChangers.cs` | 52 survivors; mostly the category table |
+| 30.4% | `Brackets/BracketEvaluator.cs` | |
+| 54.4% | `Models/CardFunction.cs` | **Touched this session** |
+| 0% | `Models/PrimerDocument.cs` | 31 mutants, no coverage at all |
+
+`UpgradeScorer` is the sharpest item and the most awkward: it is the component
+whose judgement this whole feature exists to compensate for, and almost nothing
+in the suite discriminates its weights. Its tests assert that a plausible
+ranking comes out, not that a wrong one would be caught.
+
+Reproduce the whole-module number with:
+
+```bash
+cd src/MtgDeckEngine.Core && dotnet-stryker \
+  --mutate 'Models/**/*.cs' --mutate 'Brackets/**/*.cs' --mutate 'MtgVocab.cs' --break-at 0
+```
+
+The first run over this session's four files scored **70.95%**, which is a
+`FAIL`, not a `BLOCKED`: the tool existed, it ran, and the number was under the
+bar. Chasing the survivors found two real defects that 381 passing tests did
+not, and took those files to 91.24%.
+
+**An inert setting.** `VerdictJson` set `AllowTrailingCommas` and
+`CommentHandling.Skip` on `JsonReaderOptions`, and flipping either to its
+default changed no behaviour — the signature of a setting that does nothing.
+`JsonDocument.TryParseValue` honoured them and accepted the payload, then
+`JsonElement.Deserialize` **re-read the element under the serializer's own
+options** and threw on the same trailing comma. Two option sets run in sequence
+and the stricter one decides; they now derive from each other so they cannot
+drift.
+
+**Unobservable code.** Every mutant inside the code-fence strip survived.
+Removing the function entirely broke no test, because the scan for the first
+`[` or `{` plus trailing-content tolerance already handled the inputs it was
+written for. It was not dead, though — it mattered for exactly one case, prose
+containing a bracket *before* a fenced block. Replacing it with a bounded
+multi-start scan (`MaxStarts`) covers that case with or without a fence, is
+observable at every branch, and is shorter.
+
+Two things worth knowing about reading a survivor list:
+
+- **A survivor is not always a gap.** `Normalize` collapses whitespace for
+  comparison, and both the quote and the oracle text go through it — so a
+  consistently wrong transformation still matches itself, and most mutants there
+  are *equivalent* rather than uncaught. What killed them was a case where the
+  transformation must **not** be destructive: a quote missing a space the card
+  has ("Addone mana") is a paraphrase, and stripping whitespace would launder it
+  into a citation.
+- **Exempt, and name it.** The ~6 remaining survivors mutate human-readable
+  message text to `""`. Pinning exact wording makes the suite brittle against
+  rewording that changes nothing; the tests assert on substrings where the
+  wording carries meaning (each standing's lead, "needs X", "produces no usable
+  mana in this deck"). Rule 02: an exemption counts only when it is named.
+
 ### A review sticks to the deck
 
 A verdict used to live exactly as long as one HTTP call. Answering twelve

@@ -14,3 +14,7 @@ appsettings.Local.json
 # Vendored Istio distribution (downloaded, 100MB)
 istio-1.30.1/
 istio-*/
+
+# Mutation testing (regra 02) — reports are a measurement, not a source artefact.
+# The config IS committed, so the number is reproducible; the output is not.
+StrykerOutput/
