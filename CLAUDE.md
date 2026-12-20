@@ -713,6 +713,46 @@ trailing content — a reply ending in a sentence after the array, the commonest
 shape a chat reply has, was being read as unparseable and discarding every
 verdict in it.
 
+### Integration tests: a real Fuseki, in a container
+
+`tests/MtgDeckEngine.IntegrationTests` runs against Jena in Docker via
+Testcontainers, building the image from the repository's own `docker/fuseki`.
+Testing against a published image would test a different store than production
+runs, and every bug in here is a Jena behaviour rather than a SPARQL one.
+
+It exists because the unit suite **cannot fail for these reasons**. dotNetRDF's
+in-memory engine stores the lexical form it was handed and matches it, so the
+decimal bug passes there whichever way the code is written; and
+`SavedDeckServiceTests` says so in its own comment — its cross-multiplication
+regression "passed against the broken form too, so catching it needs a
+Fuseki-backed integration test".
+
+Three things it covers, each a bug that actually happened:
+
+- **`xsd:decimal` canonicalisation** — see the section above, whose description
+  these tests corrected.
+- **The 20 MB form limit** — one test writes a graph measured to exceed it and
+  asserts every triple lands; a second asserts the *same payload as one request*
+  is refused. Without the pair, the first would keep passing if the chunk size
+  were raised past the limit, and it would be asserting that writing works
+  rather than that splitting is what makes it work.
+- **Deleting a 99-card saved deck** leaves nothing behind, including its
+  verdicts, which point at the deck rather than hanging off it.
+
+**Tests isolate by unique subject URI, not by clearing the store.** Twelve
+`DROP ALL`s against one TDB2 dataset produced failures that did not reproduce
+when the same test ran alone, and chasing that is not what these tests are for.
+`FusekiFixture.NewSubject()` cannot be interfered with and lets the suite run in
+any order.
+
+**A fixture that cannot start reports `BLOCKED`, not `PASS`.** It records why
+and every test calls `Skip.If`, so the run comes back skipped rather than green —
+a vacuous pass is exactly the failure rule 03 exists to prevent. Verified by
+forcing the fixture to fail (33 skipped, 0 passed); a machine with no Docker at
+all was not reproducible here, since Testcontainers resolves through the Docker
+context and falls back to the default socket, so `DOCKER_HOST` and
+`DOCKER_CONTEXT` overrides both still found it.
+
 ### Mutation testing, and the two bugs it found
 
 Rule 02 wants mutation measured **with** the tests rather than in a separate
@@ -1188,15 +1228,34 @@ Ingestion also precomputes `hasTotalPriceEur`, `hasGameChangerCount` and
 Always build decimal literals with `RdfLiterals.Decimal(value)`, never
 `value.ToString()`.
 
-Jena accepts a non-canonical `xsd:decimal` on INSERT and hands back the
-canonical form on SELECT — but the triple then becomes **permanently
-undeletable**. `DELETE ... WHERE`, `DELETE WHERE`, and even `DELETE DATA` with
-the exact original lexical form all report success and remove nothing.
+Jena **canonicalises the stored value**: insert `"60"` and `SELECT` hands back
+`"60.0"`. Once it has done that, a delete whose object is a **variable** no
+longer matches the triple — which is the form delete-before-insert uses
+(`MutableProperties` emits `DELETE { ?s ?p ?o }`). The delete reports success,
+removes nothing, and the next `INSERT` adds a second price instead of replacing
+the first.
+
+Measured against Jena 5.1.0 by `DecimalLiteralTests`:
+
+| inserted | stored | `DELETE DATA` | `DELETE WHERE {s p "lit"}` | `DELETE WHERE {s p ?x}` |
+|---|---|---|---|---|
+| `"60"` | `60.0` | removes | removes | **leaves it** |
+| `"1.50"` | `1.5` | removes | removes | **leaves it** |
+| `"0"` | `0.0` | removes | removes | **leaves it** |
+| `"0.45"` | `0.45` | removes | removes | removes |
+| `"60.0"` | `60.0` | removes | removes | removes |
+
+**An earlier version of this section was wrong** and the integration tests are
+what corrected it. It said every delete form failed, "`DELETE ... WHERE`,
+`DELETE WHERE`, and even `DELETE DATA`". Only the variable-object form does, and
+only when the input was not already canonical. The conclusion survives — the
+helper is mandatory — but the reason is narrower, and a wrong reason sends the
+next person looking in the wrong place.
 
 Canonical form needs a decimal point with at least one digit after it and no
 trailing zeros beyond that. C# produces non-canonical output routinely:
 
-| C# value | `ToString()` | Canonical | Deletable |
+| C# value | `ToString()` | Canonical | Deletable by pattern |
 |---|---|---|---|
 | `60m` (JSON round-trip) | `"60"` | `"60.0"` | no |
 | `1.50m` (price feed) | `"1.50"` | `"1.5"` | no |

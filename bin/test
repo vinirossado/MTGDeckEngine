@@ -11,6 +11,9 @@
 #   bin/test --coverage   # tests + coverage, no mutation
 #   bin/test --mutation-only
 #
+# The integration tests start a real Fuseki with Testcontainers. Without Docker
+# they report as skipped, never as passed.
+#
 # Why this is a script and not an MSBuild target on `dotnet test`: Stryker
 # builds and runs the very test project it is measuring, so firing it from
 # inside that project's own test run deadlocks. Measured, not assumed — the
@@ -22,7 +25,9 @@ cd "$(dirname "$0")/.." || exit 1
 STRYKER="${STRYKER:-${HOME}/.dotnet/tools/dotnet-stryker}"
 
 run_tests() {
-  echo "==> dotnet test"
+  echo "==> dotnet test (unit + integration)"
+  # The integration project needs Docker; its tests skip themselves when there
+  # is none, so this stays runnable on a machine without it.
   dotnet test --nologo -v q
 }
 
