@@ -5,6 +5,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { catchError, finalize, of, tap } from 'rxjs';
 import { MtgApiService } from '../api/mtg-api.service';
+import { PrimerCardsComponent } from './primer-cards.component';
 import type {
   DeckPrimerView, PrimerCard, PrimerCombo, PrimerLine, SavedDeckSummary,
 } from '../api/api.types';
@@ -28,7 +29,7 @@ type Pane = 'cards' | 'combos' | 'plan';
 @Component({
   selector: 'app-deck-primer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PrimerCardsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
 <section class="mx-auto w-full max-w-3xl space-y-3">
@@ -139,32 +140,11 @@ type Pane = 'cards' | 'combos' | 'plan';
     </p>
 
     <!-- CARDS -->
-    <div *ngIf="pane() === 'cards'" class="rounded-lg border border-slate-700 bg-slate-900/40">
-      <div class="flex items-center gap-2 border-b border-slate-800 px-3 py-2">
-        <input class="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm"
-               placeholder="filter" [ngModel]="filter()" (ngModelChange)="filter.set($event)" />
-        <label class="flex shrink-0 items-center gap-1 text-xs text-slate-400">
-          <input type="checkbox" class="h-4 w-4"
-                 [ngModel]="combosOnly()" (ngModelChange)="combosOnly.set($event)" />
-          combo
-        </label>
-      </div>
-      <ul class="divide-y divide-slate-800">
-        <li *ngFor="let c of visibleCards()"
-            class="flex cursor-pointer items-baseline gap-2 px-3 py-3 text-sm"
-            [class.opacity-30]="isDimmed(c)"
-            [class.bg-emerald-900]="isSelectedCard(c)"
-            (click)="toggleCard(c)">
-          <span class="w-8 shrink-0 text-[10px] uppercase text-slate-500">{{ c.role.slice(0, 4) }}</span>
-          <span class="min-w-0 flex-1 text-slate-100">{{ c.name }}</span>
-          <span class="shrink-0 text-xs text-amber-400" *ngIf="c.isGameChanger">GC</span>
-          <span class="shrink-0 text-xs text-sky-400" *ngIf="c.comboIds.length">{{ c.comboIds.length }}★</span>
-          <span class="shrink-0 text-xs text-slate-500">
-            €{{ c.priceEur != null ? (c.priceEur | number:'1.0-2') : '—' }}
-          </span>
-        </li>
-      </ul>
-    </div>
+    <mtg-primer-cards *ngIf="pane() === 'cards'"
+                      [cards]="v.cards"
+                      [highlighted]="litCardNames()"
+                      [selectedName]="selectedCardName()"
+                      (toggled)="toggleCard($event)" />
 
     <!-- COMBOS -->
     <div *ngIf="pane() === 'combos'" class="rounded-lg border border-slate-700 bg-slate-900/40">
@@ -237,8 +217,6 @@ export class DeckPrimerComponent implements OnInit {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
 
-  readonly filter = signal('');
-  readonly combosOnly = signal(false);
 
   readonly selection = signal<{ kind: 'card' | 'combo'; id: string } | null>(null);
   readonly copied = signal(false);
@@ -358,10 +336,11 @@ export class DeckPrimerComponent implements OnInit {
       s?.kind === 'combo' && s.id === k.id ? null : { kind: 'combo', id: k.id });
   }
 
-  isSelectedCard(c: PrimerCard): boolean {
+  /** The selected card's name, or null — what the card pane needs of a selection. */
+  readonly selectedCardName = computed(() => {
     const s = this.selection();
-    return s?.kind === 'card' && s.id === c.name;
-  }
+    return s?.kind === 'card' ? s.id : null;
+  });
 
   isSelectedCombo(k: PrimerCombo): boolean {
     const s = this.selection();
@@ -382,21 +361,22 @@ export class DeckPrimerComponent implements OnInit {
     return new Set(this.view()?.combos.find((k) => k.id === s.id)?.pieces ?? []);
   });
 
-  readonly visibleCards = computed(() => {
-    const all = this.view()?.cards ?? [];
-    const q = this.filter().trim().toLowerCase();
-    return all.filter((c) =>
-      (!this.combosOnly() || c.comboIds.length > 0) &&
-      (!q || c.name.toLowerCase().includes(q) ||
-        (c.typeLine ?? '').toLowerCase().includes(q)));
-  });
-
-  isDimmed(c: PrimerCard): boolean {
-    const active = this.activeCardNames();
-    if (!active || active.has(c.name)) return false;
+  /**
+   * Names the card pane should keep lit, or null when nothing is selected.
+   *
+   * Computed here rather than in the pane because the rule reads combos: a card
+   * stays lit when it is the selection itself, or when it shares a combo with
+   * it. Handing the pane the finished set is what lets it stay presentational.
+   */
+  readonly litCardNames = computed<ReadonlySet<string> | null>(() => {
+    const names = this.activeCardNames();
+    if (!names) return null;
     const combos = this.activeComboIds();
-    return !c.comboIds.some((id) => combos?.has(id));
-  }
+    const lit = new Set(names);
+    for (const c of this.view()?.cards ?? [])
+      if (c.comboIds.some((id) => combos?.has(id))) lit.add(c.name);
+    return lit;
+  });
 
   isDimmedCombo(k: PrimerCombo): boolean {
     const active = this.activeComboIds();

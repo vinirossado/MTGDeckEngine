@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { scryfallImageUrl } from '../card-image';
 import type {
   BudgetDeck,
   CardRecommendation,
@@ -164,16 +165,9 @@ export class MtgApiService {
     );
   }
 
-  // Scryfall — we don't keep card images in our store, just oracle ids.
-  //
-  // /cards/{id} expects Scryfall's *card id*, NOT the oracle id (those are
-  // different identifiers — oracle id is stable across printings, card id
-  // is per-printing). The right shape to fetch by oracle id is
-  // /cards/search?q=oracleid:... with format=image; Scryfall 302s to the
-  // image CDN which the browser caches normally.
-  scryfallImageUrl(oracleId: string): string {
-    const q = encodeURIComponent(`oracleid:${oracleId}`);
-    return `https://api.scryfall.com/cards/search?q=${q}` +
-      `&format=image&version=normal&unique=cards`;
-  }
+  // The store does keep card images: the Scryfall ingest writes
+  // `mtg:hasImageUrl` on every card node, and it travels in each card payload.
+  // This stays as the last resort for a card whose stored URL is missing.
+  /** @deprecated Use `cardImageSrc` from `card-image`, which falls back for you. */
+  scryfallImageUrl = scryfallImageUrl;
 }
