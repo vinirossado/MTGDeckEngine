@@ -136,12 +136,27 @@ public sealed partial class DeckRecommendationService
         var basics = await _basics.BuildAsync(identity, quotas.Lands, ct).ConfigureAwait(false);
         chosen.AddRange(basics);
 
+        // ---- Phase A2 — claim the bracket's slots before the budget is spent ----
+        // Order is the whole fix here. Run after the upgrade pass and there is
+        // nothing left to spend: a Neriv build closes at EUR 298.10 of 300, so
+        // even a EUR 3.79 Game Changer is refused. Run before it and the
+        // bracket's cards get first claim, with the upgrade pass spending the
+        // remainder — which is the order a person builds in.
+        //
+        // Only when a bracket was asked for: passing one is the statement of
+        // intent, and a caller that passes none still gets what it always got.
+        var bracketPicks = constraint is null
+            ? null
+            : BracketTargeting.AddGameChangers(
+                  chosen, inDeck, nonlands, score, totalBudgetEur, constraint, ref running);
+
         // ---- Phase B — upgrade within budget ----
         // Repeatedly apply the single most cost-efficient improving swap (replace
         // an in-deck card with a higher-score pool card of the same slot type)
         // while staying within budget. Never drops below 99, never exceeds budget.
         UpgradeWithinBudget(
-            chosen, inDeck, lands, nonlands, score, totalBudgetEur, constraint, ref running);
+            chosen, inDeck, lands, nonlands, score, totalBudgetEur, constraint, ref running,
+            protectedOracleIds: bracketPicks);
 
         // ---- Phase C — bring the deck under the bracket cap ----
         var bracket = await CapEnforcer.EnforceAsync(

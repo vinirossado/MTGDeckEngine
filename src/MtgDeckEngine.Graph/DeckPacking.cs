@@ -65,11 +65,18 @@ internal static class DeckPacking
     // Greedy knapsack-style upgrade: each round pick the affordable improving
     // swap with the best score-gain-per-euro and apply it. Lands upgrade to
     // nonbasic lands from the pool; nonland cards upgrade within their role.
+    /// <param name="protectedOracleIds">
+    /// Cards the pass must not swap out. The score cannot see why a Game
+    /// Changer is in the deck, so without this the bracket-targeting pass adds
+    /// them and this one immediately trades them away for whatever scores
+    /// higher — which is exactly what happened: ten added, nought surviving.
+    /// </param>
     internal static void UpgradeWithinBudget(
         List<CardRecommendation> chosen, HashSet<string> inDeck,
         List<CardRecommendation> lands, List<CardRecommendation> nonlands,
         IReadOnlyDictionary<string, double> score, decimal budget,
-        BracketConstraint? constraint, ref decimal running)
+        BracketConstraint? constraint, ref decimal running,
+        IReadOnlySet<string>? protectedOracleIds = null)
     {
         const int maxRounds = 400;
         // Game Changers are capped per bracket rather than banned, so the count
@@ -87,6 +94,7 @@ internal static class DeckPacking
             for (var i = 0; i < chosen.Count; i++)
             {
                 var outCard = chosen[i];
+                if (protectedOracleIds?.Contains(outCard.OracleId) == true) continue;
                 var outScore = ScoreOf(score, outCard);
                 var candidates = IsLand(outCard) ? lands : NonlandsInRole(nonlands, outCard);
                 foreach (var inCard in candidates)

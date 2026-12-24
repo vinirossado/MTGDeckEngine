@@ -1353,6 +1353,51 @@ announcement lists). Only the category is mirrored locally, in
 *whole* list and had silently drifted by ten additions and four removals,
 including Mox Opal and Mana Drain.
 
+### Building *towards* a bracket, not merely under it
+
+`maxBracket` was a ceiling and nothing more, so a build never climbed to meet
+it. Measured across four commanders from EUR 300 to EUR 2000:
+
+| | EUR 300 | EUR 500 | EUR 800 | EUR 2000 |
+|---|---|---|---|---|
+| Teval | B3, 2 gc | B3, 3 gc | B3, 3 gc | B3, 3 gc |
+| Neriv | B2, 0 gc | B2, 0 gc | B2, 0 gc | B2, 0 gc |
+| The Ur-Sphinx | B3, 0 gc | B3, 1 gc | B3, 1 gc | B3, 1 gc |
+| Helga | B3, 2 gc | B3, 2 gc | B4, 6 gc | B4, 6 gc |
+
+Three of four never moved. **Budget was never the binding constraint** — the
+Ur-Sphinx had eleven Game Changers in its pool, Smothering Tithe at 29.9%
+inclusion among them, and took one at every budget. The scorer was: it ranks on
+function overlap, mana output and curve distance, so Rhystic Study competes as
+generic draw against five EUR 1 cantrips that look equivalent by everything it
+measures.
+
+`BracketTargeting` applies the bracket signal directly instead of folding it
+into the score, where it would distort every other build. It fills Game Changers
+to the constraint's own maximum — three for Bracket 3, six for Bracket 4 with at
+most three Permanent Fast Mana — swapping out the lowest-scoring card **in the
+same role**, so the quotas still describe the deck. Ordered by inclusion, which
+is the only signal saying a Game Changer is wanted in *this* commander's decks.
+
+It runs **only when `maxBracket` is given**: passing a bracket is the statement
+of intent, and a caller that passes none gets exactly what it got before
+(verified — Xyris at EUR 300 with `themes=wheel` still returns 99 cards,
+Bracket 2, theme 30 of 32).
+
+Two things about the order, both found by measuring rather than reasoning:
+
+- **It must run before the upgrade pass, not after.** After it there is nothing
+  left to spend: a Neriv build closes at EUR 298.10 of 300, so even a EUR 3.79
+  Game Changer is refused.
+- **Its picks must be protected from that pass.** The first working version
+  added ten and the deck came back with none — `UpgradeWithinBudget` ranks by
+  score, cannot see what a Game Changer is, and traded every one away.
+  `protectedOracleIds` is why that no longer happens, and a test pair asserts
+  both halves so the guard cannot be mistaken for defensive.
+
+Result at the same EUR 300 the table above used: all four reach Bracket 4, with
+6, 6, 6 and 5 Game Changers.
+
 ### `maxBracket` is enforced in two passes
 
 Card-level triggers — Game Changers, mass land denial, extra turns — are
