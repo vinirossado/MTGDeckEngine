@@ -45,14 +45,28 @@ public sealed class DeckFitService(
         var deckProfile = UpgradeScorer.Profile(resolved.Select(f => f.Functions));
         var protectedByPrimer = ProtectedBy(primer, resolved, notes);
 
+        var misfits = new List<MisfitCard>();
+        var viable = Screen(request.OwnedCards, inDeck, identity, misfits);
+
+        // Before the slots are chosen, not after: a combo piece must never be
+        // offered as one. The planner cut Victimize to make room for Altar of
+        // Dementia, and Victimize is a piece of two lines the Altar is what
+        // brings within reach — the swap paid for a combo by removing one.
+        var (unlocks, comboPieces) = await DeckFitCombos.FindAsync(
+            spellbook, commander?.Name,
+            resolved.Where(f => !f.IsCommander).Select(f => f.Name).ToList(),
+            viable.Select(f => f.Name).ToList(),
+            notes, cancellationToken).ConfigureAwait(false);
+
+        var offLimits = comboPieces.Select(p => p.CardName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var slots = resolved
             .Where(f => !f.IsCommander)
             .Where(f => !DeckSlots.IsBasicLand(f))
             .Where(f => !protectedByPrimer.Contains(f.Name))
+            .Where(f => !offLimits.Contains(f.Name))
             .ToList();
-
-        var misfits = new List<MisfitCard>();
-        var viable = Screen(request.OwnedCards, inDeck, identity, misfits);
 
         var bids = viable.Select(owned => new SlotBid(owned.Name, Rank(owned, slots, deckProfile)));
         var awards = SlotAssignment.Assign(bids);
@@ -69,8 +83,8 @@ public sealed class DeckFitService(
                 misfits.Add(new MisfitCard(award.CardName, FitVerdict.NoSlotLeft,
                     kindred == 0
                         ? (DeckSlots.IsLand(owned)
-                            ? "The deck has no replaceable land — every land in it is a basic or named by the primer."
-                            : "The deck offered no non-land slot: all of them are the commander or named by the primer.")
+                            ? "The deck has no replaceable land: every land in it is a basic, named by the primer, or a combo piece."
+                            : "The deck offered no non-land slot: all of them are the commander, named by the primer, or a combo piece.")
                         : "Every slot it covers went to another card you own, and it had no second choice."));
                 continue;
             }
@@ -87,12 +101,6 @@ public sealed class DeckFitService(
         logger.LogInformation(
             "Deck fit: {Owned} cards offered, {Fits} placed, {Misfits} not, over {Slots} open slots",
             request.OwnedCards.Count, fits.Count, misfits.Count, slots.Count);
-
-        var unlocks = await DeckFitCombos.FindAsync(
-            spellbook, commander?.Name,
-            resolved.Where(f => !f.IsCommander).Select(f => f.Name).ToList(),
-            viable.Select(f => f.Name).ToList(),
-            notes, cancellationToken).ConfigureAwait(false);
 
         var before = await EvaluateAsync(slug, facts, cancellationToken).ConfigureAwait(false);
         var after = await EvaluateAsync(slug, Apply(facts, fits), cancellationToken)
@@ -111,6 +119,7 @@ public sealed class DeckFitService(
             BracketBefore:     before,
             BracketAfter:      after,
             ProtectedByPrimer: protectedByPrimer.OrderBy(n => n).ToList(),
+            ProtectedAsComboPiece: comboPieces,
             Notes:             notes);
     }
 

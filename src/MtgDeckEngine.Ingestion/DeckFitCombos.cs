@@ -14,7 +14,7 @@ namespace MtgDeckEngine.Ingestion;
 /// </summary>
 internal static class DeckFitCombos
 {
-    internal static async Task<IReadOnlyList<ComboUnlock>> FindAsync(
+    internal static async Task<(IReadOnlyList<ComboUnlock> Unlocks, IReadOnlyList<ComboPiece> Pieces)> FindAsync(
         CommanderSpellbookClient spellbook,
         string? commanderName,
         IReadOnlyCollection<string> deckNames,
@@ -22,7 +22,7 @@ internal static class DeckFitCombos
         List<string> notes,
         CancellationToken ct)
     {
-        if (commanderName is null || ownedNames.Count == 0) return [];
+        if (commanderName is null || ownedNames.Count == 0) return ([], []);
 
         var results = await spellbook
             .FindMyCombosAsync(commanderName, deckNames.Concat(ownedNames).ToList(), ct)
@@ -31,20 +31,30 @@ internal static class DeckFitCombos
         if (results is null)
         {
             // Never fatal: the slot ranking is the answer, and this enriches it.
-            notes.Add("Commander Spellbook did not answer, so no combo was checked. "
-                    + "That is not a finding of none.");
-            return [];
+            notes.Add("Commander Spellbook did not answer, so no combo was checked and no card "
+                    + "was held back as a combo piece. That is not a finding of none.");
+            return ([], []);
         }
 
         // The commander is excluded from the request's main deck — Spellbook
         // takes it separately — but it must be in the set attribution counts as
         // held, or every line running through it is reported as one card short
         // of a card that is never not available.
-        var unlocks = ComboAttribution.Attribute(
-            results.Included.Select(ToVariant),
-            results.AlmostIncluded.Select(ToVariant),
-            Canonical(ownedNames),
-            Canonical(deckNames.Append(commanderName)));
+        // Materialised once: Attribute and DeckPieces both walk them, and the
+        // deferred Select would re-map every variant for the second pass.
+        var included = results.Included.Select(ToVariant).ToList();
+        var almost = results.AlmostIncluded.Select(ToVariant).ToList();
+        var owned = Canonical(ownedNames);
+        var held = Canonical(deckNames.Append(commanderName));
+
+        var unlocks = ComboAttribution.Attribute(included, almost, owned, held);
+        var pieces = ComboAttribution.DeckPieces(included, almost, Canonical(deckNames), owned);
+
+        if (pieces.Count > 0)
+            notes.Add(
+                $"{pieces.Count} card(s) were held back from being cut because a combo runs "
+              + "through them. Making room for one combo piece by removing another is a trade "
+              + "the slot score cannot see it is making.");
 
         var completed = unlocks.Sum(u => u.Completes.Count);
         if (completed > 0)
@@ -53,7 +63,7 @@ internal static class DeckFitCombos
               + "see this — it ranks one card against one slot, and a combo is a relationship "
               + "between several — so read the two orderings separately.");
 
-        return unlocks;
+        return (unlocks, pieces);
     }
 
     private static ComboVariant ToVariant(SpellbookVariant v) => new(

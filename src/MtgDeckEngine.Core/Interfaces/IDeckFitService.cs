@@ -85,6 +85,13 @@ public sealed record DeckFitPlan(
     DeckBracket? BracketBefore,
     DeckBracket? BracketAfter,
     IReadOnlyList<string> ProtectedByPrimer,
+    /// <summary>
+    /// Deck cards held back from being cut because a combo runs through them,
+    /// worst-to-lose first. Reported rather than silent: a shortlist that
+    /// quietly refuses to touch a fifth of the deck is harder to trust than one
+    /// that says which fifth and why.
+    /// </summary>
+    IReadOnlyList<ComboPiece> ProtectedAsComboPiece,
     IReadOnlyList<string> Notes);
 
 public interface IDeckFitService

@@ -21,6 +21,10 @@ public sealed record ComboUnlock(
     IReadOnlyList<UnlockedCombo> Completes,
     int OneCardAway);
 
+/// <param name="InAssembled">Combos it is part of that the list already assembles.</param>
+/// <param name="InNearMiss">Combos it is part of that are one card from assembling.</param>
+public sealed record ComboPiece(string CardName, int InAssembled, int InNearMiss);
+
 /// <summary>
 /// Which combos a card you own brings within reach.
 ///
@@ -78,6 +82,48 @@ public static class ComboAttribution
             .OrderByDescending(u => u.Completes.Count)
             .ThenByDescending(u => u.OneCardAway)
             .ThenBy(u => u.CardName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Cards in the deck that some combo runs through, and must therefore not
+    /// be offered as a slot.
+    ///
+    /// Near misses count, not only assembled combos: a piece of a line one card
+    /// away is a door, and cutting it closes the door quietly. "One away" is
+    /// measured against deck and owned cards together, as in <see cref="Attribute"/>
+    /// — a line three cards away is a different deck and protects nothing.
+    /// </summary>
+    public static IReadOnlyList<ComboPiece> DeckPieces(
+        IEnumerable<ComboVariant> assembled,
+        IEnumerable<ComboVariant> almost,
+        IReadOnlyCollection<string> deckNames,
+        IReadOnlyCollection<string> ownedNames)
+    {
+        var deck = new HashSet<string>(deckNames, StringComparer.OrdinalIgnoreCase);
+        var have = new HashSet<string>(deck, StringComparer.OrdinalIgnoreCase);
+        have.UnionWith(ownedNames);
+
+        var inAssembled = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var inNear = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var v in assembled)
+            foreach (var p in v.Pieces.Where(deck.Contains).Distinct(StringComparer.OrdinalIgnoreCase))
+                inAssembled[p] = inAssembled.GetValueOrDefault(p) + 1;
+
+        foreach (var v in almost)
+        {
+            if (v.Pieces.Count(p => !have.Contains(p)) != 1) continue;
+            foreach (var p in v.Pieces.Where(deck.Contains).Distinct(StringComparer.OrdinalIgnoreCase))
+                inNear[p] = inNear.GetValueOrDefault(p) + 1;
+        }
+
+        return inAssembled.Keys.Concat(inNear.Keys)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(n => new ComboPiece(n, inAssembled.GetValueOrDefault(n), inNear.GetValueOrDefault(n)))
+            .OrderByDescending(p => p.InAssembled)
+            .ThenByDescending(p => p.InNearMiss)
+            .ThenBy(p => p.CardName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 }
