@@ -218,7 +218,11 @@ public static class PrimerCardLinker
                     results.Add((c, false));
         }
 
-        return results;
+        // An inferred match that reaches several cards names none of them: the
+        // phrase is a word the names happen to share, not a mention. The exact
+        // path above is deliberately exempt, because a key the index holds
+        // outright may name a group on purpose ("Any Karn").
+        return results.Count > 1 ? [] : results;
     }
 
     private static bool IsFuzzyMatch(string phrase, string key)
@@ -226,8 +230,10 @@ public static class PrimerCardLinker
         if (phrase.Length < MinFuzzyLength) return false;
 
         // A fragment of the name, on a token boundary: "wurmcoil" for
-        // "wurmcoil engine". Required to be a whole leading token so "mana"
-        // does not reach "mana vault" and "mana crypt" at once.
+        // "wurmcoil engine". Whole leading token only, so "wurm" does not
+        // reach it. Fanning out across several cards is handled by the
+        // caller, not here — "mana" is a leading token of both Mana Vault
+        // and Mana Crypt, and this rule cannot tell them apart.
         if (key.Length > phrase.Length
             && key.StartsWith(phrase, StringComparison.Ordinal)
             && key[phrase.Length] == ' ')

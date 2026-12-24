@@ -38,6 +38,29 @@ public class PrimerCardLinkerTests
     public void Matches_a_card_named_by_a_fragment()
         => Assert.Contains("Wurmcoil Engine", Names("Cathodion/Su-Chi/Wurmcoil"));
 
+    private static List<string> NamesIn(string line, params string[] deck)
+        => PrimerCardLinker.Link(line, deck).Select(m => m.CardName).Distinct().OrderBy(n => n).ToList();
+
+    [Fact]
+    public void A_fragment_matching_one_card_links_it()
+        => Assert.Equal(
+            ["Sphinx of Foresight"],
+            NamesIn("Sphinx beats", "Sphinx of Foresight", "Walking Ballista"));
+
+    [Fact]
+    public void A_fragment_matching_two_cards_links_neither()
+        // The creature type of a tribal deck is a leading token of half its
+        // names, so the primer says it on every line. Naming the type is not
+        // naming a card.
+        => Assert.Empty(
+            NamesIn("Sphinx beats", "Sphinx of Foresight", "Sphinx of the Final Word"));
+
+    [Fact]
+    public void An_exact_shared_key_still_links_every_card()
+        // The asymmetry: a key the index holds outright may name a group on
+        // purpose ("Any Karn"), where an inferred prefix is just a word.
+        => Assert.Equal(2, Names("Any Karn").Count);
+
     [Fact]
     public void A_slash_separated_pair_links_both_cards()
     {
