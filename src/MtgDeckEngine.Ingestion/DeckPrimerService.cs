@@ -144,7 +144,7 @@ public sealed class DeckPrimerService(
         // bracket response's bare name lists, which carry no explanation; the
         // bracket path stays as the fallback for when Spellbook is unreachable.
         var assembled = spellbookResults?.Included
-            .Select(v => (Pieces: v.CardNames.ToList(), v.Description, v.NotablePrerequisites))
+            .Select(v => (Pieces: v.CardNames.ToList(), v.Description, NotablePrerequisites: v.PrerequisitesOrNull))
             .ToList()
             ?? (bracket?.TwoCardCombos ?? [])
                 .Select(p => (Pieces: p.ToList(), Description: (string?)null, NotablePrerequisites: (string?)null))

@@ -24,6 +24,7 @@
       "Models/PrimerCardLinker.cs",
       "Models/SlotAssignment.cs",
       "Models/DeckSlots.cs",
+      "Models/ComboAttribution.cs",
       "Brackets/BracketRules.cs",
       "MtgVocab.cs"
     ],

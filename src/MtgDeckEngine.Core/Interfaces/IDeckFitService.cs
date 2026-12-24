@@ -71,6 +71,15 @@ public sealed record DeckFitPlan(
     /// <summary>Best coverage first.</summary>
     IReadOnlyList<FittedCard> Fits,
     IReadOnlyList<MisfitCard> Misfits,
+    /// <summary>
+    /// What the owned cards bring within reach, ranked by combos completed.
+    ///
+    /// A second ordering beside <c>Fits</c>, not a correction of it: coverage
+    /// answers "which slot", this answers "what does it turn on", and neither
+    /// is the other's tiebreak. On the list that produced it the two disagreed
+    /// at both ends.
+    /// </summary>
+    IReadOnlyList<ComboUnlock> Unlocks,
     decimal AddedPriceEur,
     decimal RemovedPriceEur,
     DeckBracket? BracketBefore,

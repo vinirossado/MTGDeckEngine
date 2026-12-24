@@ -20,6 +20,7 @@ public sealed class DeckFitService(
     ScryfallBulkCache cache,
     IBracketService brackets,
     ISavedDeckService savedDecks,
+    CommanderSpellbookClient spellbook,
     ILogger<DeckFitService> logger) : IDeckFitService
 {
     private readonly DeckCardResolver resolver = new(cache);
@@ -87,17 +88,24 @@ public sealed class DeckFitService(
             "Deck fit: {Owned} cards offered, {Fits} placed, {Misfits} not, over {Slots} open slots",
             request.OwnedCards.Count, fits.Count, misfits.Count, slots.Count);
 
+        var unlocks = await DeckFitCombos.FindAsync(
+            spellbook, commander?.Name,
+            resolved.Where(f => !f.IsCommander).Select(f => f.Name).ToList(),
+            viable.Select(f => f.Name).ToList(),
+            notes, cancellationToken).ConfigureAwait(false);
+
         var before = await EvaluateAsync(slug, facts, cancellationToken).ConfigureAwait(false);
         var after = await EvaluateAsync(slug, Apply(facts, fits), cancellationToken)
             .ConfigureAwait(false);
 
-        AddNotes(notes, request, fits, before, after);
+        AddNotes(notes, request, fits, unlocks, before, after);
 
         return new DeckFitPlan(
             CommanderName:     commander?.Name,
             CommanderSlug:     slug,
             Fits:              fits,
             Misfits:           misfits.OrderBy(m => m.Verdict).ThenBy(m => m.Name).ToList(),
+            Unlocks:           unlocks,
             AddedPriceEur:     Round(fits.Sum(f => f.Card.PriceEur ?? 0m)),
             RemovedPriceEur:   Round(fits.Sum(f => f.Replaces.PriceEur ?? 0m)),
             BracketBefore:     before,
@@ -288,7 +296,8 @@ public sealed class DeckFitService(
 
     private static void AddNotes(
         List<string> notes, DeckFitRequest request,
-        IReadOnlyList<FittedCard> fits, DeckBracket? before, DeckBracket? after)
+        IReadOnlyList<FittedCard> fits, IReadOnlyList<ComboUnlock> unlocks,
+        DeckBracket? before, DeckBracket? after)
     {
         notes.Add(
             "Coverage says where a card goes, not that it is better than what is there. The "
@@ -301,6 +310,22 @@ public sealed class DeckFitService(
             notes.Add(
                 "Some placements have low deck fit: the card covers one slot but shares little "
               + "with the rest of the list. Those are the ones to look at hardest.");
+
+        // The disagreement the two orderings exist to expose. Altar of Dementia
+        // ranked last of six on coverage and was the only card completing a
+        // line the deck already held two pieces of; saying so is the whole
+        // point of reporting both.
+        var buried = unlocks
+            .Where(u => u.Completes.Count > 0)
+            .Select(u => (u.CardName, Rank: fits.ToList().FindIndex(f => f.Card.Name == u.CardName)))
+            .Where(x => x.Rank >= fits.Count / 2)
+            .Select(x => x.CardName)
+            .ToList();
+        if (buried.Count > 0)
+            notes.Add(
+                $"Low on coverage but completing a combo: {string.Join(", ", buried)}. Coverage "
+              + "ranks a card against the one card leaving a slot, so a piece that finishes a "
+              + "line the deck already half holds has no way to show there.");
 
         if (before is not null && after is not null && after.Level > before.Level)
             notes.Add(

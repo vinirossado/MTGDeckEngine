@@ -103,6 +103,24 @@ public sealed class SpellbookVariant
     [JsonPropertyName("description")] public string? Description { get; set; }
     [JsonPropertyName("notablePrerequisites")] public string? NotablePrerequisites { get; set; }
 
+    /// <summary>
+    /// The prerequisites, or null when there are none.
+    ///
+    /// Spellbook writes the literal string "None" rather than leaving the field
+    /// empty, so a plain emptiness check renders "None" to the reader as though
+    /// it were a requirement.
+    /// </summary>
+    public string? PrerequisitesOrNull
+    {
+        get
+        {
+            var s = NotablePrerequisites?.Trim();
+            return string.IsNullOrEmpty(s) || s.Equals("none", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : s;
+        }
+    }
+
     public IEnumerable<string> CardNames =>
         Uses.Select(u => u.Card?.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!);
 
