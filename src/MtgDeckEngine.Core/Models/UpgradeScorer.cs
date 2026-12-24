@@ -32,6 +32,11 @@ public readonly record struct ScorableCard(
 /// </summary>
 public static class UpgradeScorer
 {
+    /// <summary>The scorer's view of a resolved decklist line.</summary>
+    public static ScorableCard Scorable(Interfaces.DeckCardFact f) => new(
+        f.Name, f.Role, f.Functions, CardFunctions.ManaOutput(f.OracleText), f.ManaValue, f.PriceEur,
+        f.ColorIdentity?.ToHashSet(StringComparer.OrdinalIgnoreCase));
+
     // Weights. Relative size is what matters: function similarity and mana
     // output dominate, deck fit and price are tiebreaks.
     private const double FunctionWeight = 3.0;

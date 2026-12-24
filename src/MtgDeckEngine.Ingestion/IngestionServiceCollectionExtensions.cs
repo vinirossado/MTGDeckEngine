@@ -85,6 +85,7 @@ public static class IngestionServiceCollectionExtensions
         // in the Graph project because its card facts come from the Scryfall bulk
         // cache — the triplestore indexes only cards some ingested deck played.
         services.AddScoped<IDeckUpgradeService, DeckUpgradeService>();
+        services.AddScoped<IDeckFitService, DeckFitService>();
 
         // The navigable deck view: cards, combos from both sources, and the
         // edges between them.

@@ -122,6 +122,30 @@ public sealed class ControllerValidationTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Fitting_owned_cards_needs_a_list_and_some_cards()
+    {
+        // Either source of a list will do, so neither alone is the guard —
+        // the pair is. Both halves are asserted because dropping one leaves an
+        // endpoint that happily ranks a handful of cards against nothing.
+        AssertRejected(await Client.PostAsJsonAsync("/api/decks/fit",
+            new { deckList = "", ownedCards = new[] { "Sol Ring" } }), "no list and no saved deck");
+        AssertRejected(await Client.PostAsJsonAsync("/api/decks/fit",
+            new { deckList = "1 Sol Ring", ownedCards = Array.Empty<string>() }), "empty ownedCards");
+        AssertRejected(await Client.PostAsJsonAsync("/api/decks/fit",
+            new { deckList = "1 Sol Ring" }), "ownedCards missing entirely");
+    }
+
+    [Fact]
+    public async Task A_saved_deck_id_stands_in_for_the_list()
+        // The id need not exist — past the guard the service reports that in a
+        // note. What matters here is that the guard does not demand a decklist
+        // when an id is given, which is the whole point of taking an id.
+        => AssertPastTheGuard(
+            await Client.PostAsJsonAsync("/api/decks/fit",
+                new { deckList = "", savedDeckId = "nope", ownedCards = new[] { "Sol Ring" } }),
+            "savedDeckId with no deckList");
+
+    [Fact]
     public async Task Saving_a_primer_needs_both_a_list_and_a_name()
     {
         AssertRejected(await Client.PostAsJsonAsync("/api/decks/primer/save",

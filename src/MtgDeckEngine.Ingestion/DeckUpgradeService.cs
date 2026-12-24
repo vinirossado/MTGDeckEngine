@@ -119,33 +119,11 @@ public sealed class DeckUpgradeService(
 
     // ---- resolution ------------------------------------------------------
 
-    private DeckCardFact Resolve1(string name)
-        => Resolve(new DeckListEntry(name, 1, IsCommander: false));
+    private readonly DeckCardResolver resolver = new(cache);
 
-    private DeckCardFact Resolve(DeckListEntry entry)
-    {
-        if (!cache.TryGetByName(entry.Name, out var c) || c.OracleId is null)
-            return new DeckCardFact(entry.Name, entry.Quantity, entry.IsCommander, Resolved: false);
+    private DeckCardFact Resolve1(string name) => resolver.Resolve(name);
 
-        var dto = Mappers.ScryfallToRdfMapper.ToDto(c);
-        return new DeckCardFact(
-            Name:              dto.Name,
-            Quantity:          entry.Quantity,
-            IsCommander:       entry.IsCommander,
-            Resolved:          true,
-            PriceEur:          dto.PriceEur,
-            TypeLine:          dto.TypeLine,
-            OracleText:        dto.OracleText,
-            ManaValue:         dto.ManaValue,
-            FirstReleasedAt:   dto.FirstReleasedAt,
-            Role:              CardRoleClassifier.Classify(dto.TypeLine, dto.OracleText),
-            Functions:         CardFunctions.Classify(dto.TypeLine, dto.OracleText, dto.ManaValue),
-            IsCommanderBanned: dto.IsCommanderBanned,
-            IsGameChanger:     dto.IsGameChanger,
-            GameChangerCategory: GameChangers.CategoryOf(dto.Name),
-            IsReserved:        dto.IsReserved,
-            ColorIdentity:     dto.ColorIdentity);
-    }
+    private DeckCardFact Resolve(DeckListEntry entry) => resolver.Resolve(entry);
 
     /// <summary>
     /// The commander, from the list's command-zone section when it has one and
@@ -355,9 +333,7 @@ public sealed class DeckUpgradeService(
             .OrderBy(r => r.Card, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static ScorableCard Scorable(DeckCardFact f) => new(
-        f.Name, f.Role, f.Functions, CardFunctions.ManaOutput(f.OracleText), f.ManaValue, f.PriceEur,
-        f.ColorIdentity?.ToHashSet(StringComparer.OrdinalIgnoreCase));
+    private static ScorableCard Scorable(DeckCardFact f) => UpgradeScorer.Scorable(f);
 
     private static string CutReason(DeckCardFact f, DeckUpgradeRequest request, bool isBanned)
     {
