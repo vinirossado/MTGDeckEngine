@@ -23,6 +23,8 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
 
     private Dictionary<string, ScryfallCard>? _byName;
     private Dictionary<string, ScryfallCard>? _bySlug;
+    /// <summary>Accent-free keys, for names nobody types with the accent.</summary>
+    private Dictionary<string, ScryfallCard>? _byFoldedName;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
 
     public int Count => _byName?.Count ?? 0;
@@ -59,6 +61,7 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
             }
 
             (_byName, _bySlug) = await LoadIntoIndexAsync(path, ct).ConfigureAwait(false);
+            _byFoldedName = BuildFoldedIndex(_byName);
             logger.LogInformation(
                 "Scryfall bulk cache loaded: {Count} cards (indexed by name + slug).",
                 _byName.Count);
@@ -69,11 +72,23 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
         }
     }
 
+    /// <summary>
+    /// A card by its printed name, falling back to the name with its accents
+    /// removed. The exact index is tried first so a name that is spelled right
+    /// can never be answered by a folded near-match.
+    /// </summary>
     public bool TryGetByName(string name, out ScryfallCard card)
     {
-        if (_byName is not null && _byName.TryGetValue(Normalize(name), out var c))
+        var key = Normalize(name);
+        if (_byName is not null && _byName.TryGetValue(key, out var c))
         {
             card = c;
+            return true;
+        }
+        if (_byFoldedName is not null
+            && _byFoldedName.TryGetValue(MtgVocab.FoldDiacritics(key), out var folded))
+        {
+            card = folded;
             return true;
         }
         card = default!;
@@ -277,6 +292,27 @@ public sealed class ScryfallBulkCache(HttpClient http, ILogger<ScryfallBulkCache
     }
 
     private static string Normalize(string name) => name.Trim();
+
+    /// <summary>
+    /// The accent-free view of the name index. Only names that actually carry an
+    /// accent get an entry, so the fallback cannot answer for a name already in
+    /// the exact index; first one wins if two fold alike, which is enough for a
+    /// fallback and keeps the primary index authoritative.
+    /// </summary>
+    private static Dictionary<string, ScryfallCard> BuildFoldedIndex(
+        Dictionary<string, ScryfallCard> byName)
+    {
+        var folded = new Dictionary<string, ScryfallCard>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, card) in byName)
+        {
+            var key = MtgVocab.FoldDiacritics(name);
+            if (!string.Equals(key, name, StringComparison.Ordinal))
+                folded.TryAdd(key, card);
+        }
+
+        return folded;
+    }
 
     private static string CachePath()
     {

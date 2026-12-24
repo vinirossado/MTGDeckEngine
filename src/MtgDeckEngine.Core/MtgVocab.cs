@@ -58,6 +58,26 @@ public static class MtgVocab
     /// passed unknown characters through untouched, which put "//", "&amp;" and
     /// "û" straight into 47 commander URIs.
     /// </summary>
+    /// <summary>
+    /// The name with its accents removed: "Juzám" becomes "Juzam".
+    ///
+    /// A card index keyed on the printed name is unreachable by anyone typing
+    /// on an ordinary keyboard — Palantír, Juzám, Lim-Dûl's Vault and Márton
+    /// Stromgald all need a key combination nobody uses when pasting a
+    /// decklist, and an unresolved line is dropped from every total.
+    /// </summary>
+    public static string FoldDiacritics(string input)
+    {
+        var decomposed = input.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+
+        foreach (var ch in decomposed)
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                sb.Append(ch);
+
+        return sb.ToString().Normalize(NormalizationForm.FormC);
+    }
+
     public static string Slugify(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return "";
