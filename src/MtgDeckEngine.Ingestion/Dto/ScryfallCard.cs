@@ -14,6 +14,14 @@ public sealed class ScryfallCard
     [JsonPropertyName("legalities")] public Dictionary<string, string>? Legalities { get; set; }
     [JsonPropertyName("image_uris")] public ScryfallImageUris? ImageUris { get; set; }
 
+    /// <summary>
+    /// The halves of a double-faced card. Present exactly when <c>image_uris</c>
+    /// and <c>oracle_text</c> are not: Scryfall puts those on the faces instead,
+    /// so a reader that only looks at the top level sees a card with no picture
+    /// and no rules text.
+    /// </summary>
+    [JsonPropertyName("card_faces")] public List<ScryfallCardFace>? CardFaces { get; set; }
+
     // Printing-level fields. The bulk "default_cards" feed carries one arbitrary
     // printing per card, and some of them are not purchasable products (gold-
     // bordered World Championship decks, oversized memorabilia, digital-only
@@ -80,6 +88,40 @@ public sealed class ScryfallCard
                           or "emblem" or "sticker" or "augment" or "host"
                           or "scheme" or "planar" or "vanguard");
 
+    /// <summary>
+    /// The card's picture: its own, or its front face's.
+    ///
+    /// Front face, not both, because one image is what a list renders — and the
+    /// front is the half the card is named and slugged for everywhere else.
+    /// </summary>
+    public string? BestImageUrl
+        => ImageUris?.Normal ?? ImageUris?.Large ?? ImageUris?.Small
+        ?? CardFaces?.Select(f => f.ImageUris?.Normal ?? f.ImageUris?.Large ?? f.ImageUris?.Small)
+                     .FirstOrDefault(u => !string.IsNullOrWhiteSpace(u));
+
+    /// <summary>
+    /// The card's rules text, with both faces' when it has faces.
+    ///
+    /// Both, not just the front, because every consumer of this asks what the
+    /// card can <i>do</i>: a modal land on the back face really is a mana
+    /// source, and omitting it reported zero mana output for every one. The
+    /// cost is that a transforming creature reads as though it did both halves
+    /// at once, which overstates it — acceptable for keyword classification,
+    /// and not something to quote as fact about one card.
+    /// </summary>
+    public string? CombinedOracleText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(OracleText)) return OracleText;
+            var parts = (CardFaces ?? [])
+                .Select(f => f.OracleText)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .ToList();
+            return parts.Count == 0 ? null : string.Join("\n//\n", parts);
+        }
+    }
+
     public bool IsCommanderBanned
         => Legalities is not null
         && Legalities.TryGetValue("commander", out var v)
@@ -108,6 +150,14 @@ public sealed class ScryfallCard
         && !string.Equals(BorderColor, "gold", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(SetType, "memorabilia", StringComparison.OrdinalIgnoreCase)
         && (Games is null || Games.Count == 0 || Games.Contains("paper"));
+}
+
+public sealed class ScryfallCardFace
+{
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("type_line")] public string? TypeLine { get; set; }
+    [JsonPropertyName("oracle_text")] public string? OracleText { get; set; }
+    [JsonPropertyName("image_uris")] public ScryfallImageUris? ImageUris { get; set; }
 }
 
 public sealed class ScryfallImageUris

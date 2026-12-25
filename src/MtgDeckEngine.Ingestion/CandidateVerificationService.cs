@@ -29,7 +29,7 @@ public sealed class CandidateVerificationService(
         foreach (var name in request.Candidates)
         {
             if (cache.TryGetByName(name, out var c) && c.OracleId is not null)
-                resolved.Add((c.Name, c.OracleText, c.TypeLine, c.Cmc));
+                resolved.Add((c.Name, c.CombinedOracleText, c.TypeLine, c.Cmc));
             else
                 unresolved.Add(name);
         }
@@ -52,7 +52,7 @@ public sealed class CandidateVerificationService(
         var oracleByCard = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in request.Candidates)
             if (cache.TryGetByName(name, out var c))
-                oracleByCard[c.Name] = c.OracleText;
+                oracleByCard[c.Name] = c.CombinedOracleText;
 
         var verdicts = VerdictJson.Parse(request.VerdictsJson);
         var result = VerdictValidator.Check(verdicts, oracleByCard);
@@ -80,7 +80,7 @@ public sealed class CandidateVerificationService(
         var cards = new List<(string, string?, string?)>();
         foreach (var entry in DeckListParser.Parse(deckList))
             if (cache.TryGetByName(entry.Name, out var c))
-                cards.Add((c.Name, c.OracleText, c.TypeLine));
+                cards.Add((c.Name, c.CombinedOracleText, c.TypeLine));
         return cards;
     }
 
