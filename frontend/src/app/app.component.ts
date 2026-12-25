@@ -17,7 +17,8 @@ import type {
 } from './api/api.types';
 import { CardGridComponent } from './components/card-grid.component';
 import { DeckPrimerComponent } from './components/deck-primer.component';
-import { groupByCommander, versionLabel } from './saved-decks';
+import { DeckCompareComponent } from './components/deck-compare.component';
+import { SavedDecksComponent } from './components/saved-decks.component';
 import { DeckOptionsComponent } from './components/deck-options.component';
 import { DiscoverResultsComponent } from './components/discover-results.component';
 import {
@@ -38,6 +39,7 @@ type Mode = 'commander' | 'format' | 'discover' | 'primer';
     CardGridComponent, DeckPrimerComponent,
     CommanderMetaStripComponent, FormatMetaStripComponent,
     DeckOptionsComponent, DiscoverResultsComponent,
+    DeckCompareComponent, SavedDecksComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './app.component.html',
@@ -63,12 +65,9 @@ export class AppComponent {
   readonly maxBracket  = signal<number | null>(null);
   readonly deckName    = signal<string>('');
 
-  /** Saved decks grouped by commander, so a commander's versions sit together. */
-  readonly savedByCommander = computed(() => groupByCommander(this.savedDecks()));
-
-  readonly versionLabel = versionLabel;
+  /** The pair the saved-deck list reports for comparison. */
+  readonly comparePair = signal<[string, string] | null>(null);
   readonly savedDecks  = signal<SavedDeckSummary[]>([]);
-  readonly showSaved   = signal<boolean>(false);
   readonly showDecklist = signal<boolean>(false);
 
   // ---- the bracket x strategy grid ----
@@ -213,11 +212,6 @@ export class AppComponent {
       .subscribe(list => this.savedDecks.set(list));
   }
 
-  toggleSaved(): void {
-    this.showSaved.set(!this.showSaved());
-    if (this.showSaved()) this.refreshSavedDecks();
-  }
-
   /**
    * Build and save in a single request. Doing it in two calls would rebuild the
    * deck server-side and could persist a different list than the one on screen,
@@ -252,7 +246,6 @@ export class AppComponent {
         this.status.set(`Saved "${d.name}" - ${d.cardCount} cards - EUR ${d.totalPriceEur.toFixed(2)}${bracket}`);
         this.deckName.set('');
         this.refreshSavedDecks();
-        this.showSaved.set(true);
       }),
       catchError(err => {
         this.status.set(`Save failed: ${err?.error ?? err?.message ?? err}`);
@@ -286,8 +279,8 @@ export class AppComponent {
     ).subscribe(() => this.loading.set(false));
   }
 
-  deleteSavedDeck(id: string, event: Event): void {
-    event.stopPropagation();
+  /** The list stops the click's propagation before it reports the deletion. */
+  deleteSavedDeck(id: string): void {
     this.api.deleteSavedDeck(id).pipe(
       tap(() => {
         this.status.set('Deck deleted.');
