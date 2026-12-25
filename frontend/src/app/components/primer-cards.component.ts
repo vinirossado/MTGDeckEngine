@@ -38,9 +38,9 @@ export type CardLayout = 'list' | 'grid';
           <button *ngFor="let l of layouts"
                   type="button"
                   class="px-2 py-1 text-xs"
-                  [attr.aria-pressed]="layout() === l"
-                  [class]="layout() === l ? 'bg-slate-700 text-slate-100' : 'text-slate-400'"
-                  (click)="layout.set(l)">{{ l }}</button>
+                  [attr.aria-pressed]="layout === l"
+                  [class]="layout === l ? 'bg-slate-700 text-slate-100' : 'text-slate-400'"
+                  (click)="layoutChange.emit(l)">{{ l }}</button>
         </div>
       </div>
 
@@ -49,7 +49,7 @@ export type CardLayout = 'list' | 'grid';
       </p>
 
       <!-- LIST -->
-      <ul *ngIf="layout() === 'list' && visible().length" class="divide-y divide-slate-800">
+      <ul *ngIf="layout === 'list' && visible().length" class="divide-y divide-slate-800">
         <li *ngFor="let c of visible(); trackBy: trackByName"
             class="flex cursor-pointer items-baseline gap-2 px-3 py-3 text-sm"
             [class.opacity-30]="isDimmed(c)"
@@ -66,8 +66,10 @@ export type CardLayout = 'list' | 'grid';
       </ul>
 
       <!-- GRID -->
-      <div *ngIf="layout() === 'grid' && visible().length"
-           class="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3 md:grid-cols-4">
+      <div *ngIf="layout === 'grid' && visible().length"
+           class="grid gap-2 p-2
+                  grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]
+                  sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
         <button *ngFor="let c of visible(); trackBy: trackByName"
                 type="button"
                 class="relative overflow-hidden rounded-lg border text-left"
@@ -110,8 +112,15 @@ export class PrimerCardsComponent {
 
   @Output() readonly toggled = new EventEmitter<PrimerCard>();
 
+  /**
+   * Owned by the parent, because the page is laid out differently for each:
+   * the grid wants the whole window and a column of text wants a readable
+   * measure. A child that held it would be deciding its container's width.
+   */
+  @Input() layout: CardLayout = 'list';
+  @Output() readonly layoutChange = new EventEmitter<CardLayout>();
+
   readonly layouts: CardLayout[] = ['list', 'grid'];
-  readonly layout = signal<CardLayout>('list');
   readonly filter = signal('');
   readonly combosOnly = signal(false);
 

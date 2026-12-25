@@ -5,7 +5,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { catchError, finalize, of, tap } from 'rxjs';
 import { MtgApiService } from '../api/mtg-api.service';
-import { PrimerCardsComponent } from './primer-cards.component';
+import { PrimerCardsComponent, type CardLayout } from './primer-cards.component';
 import type {
   DeckPrimerView, PrimerCard, PrimerCombo, PrimerLine, SavedDeckSummary,
 } from '../api/api.types';
@@ -32,7 +32,8 @@ type Pane = 'cards' | 'combos' | 'plan';
   imports: [CommonModule, FormsModule, PrimerCardsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-<section class="mx-auto w-full max-w-3xl space-y-3">
+<section class="mx-auto w-full space-y-3"
+         [class]="wide() ? 'max-w-[110rem]' : 'max-w-3xl'">
 
   <!-- Saved decks + paste, collapsed once a deck is open. On a phone this is
        the part you touch once a week, so it must not sit above the content. -->
@@ -141,6 +142,8 @@ type Pane = 'cards' | 'combos' | 'plan';
 
     <!-- CARDS -->
     <mtg-primer-cards *ngIf="pane() === 'cards'"
+                      [layout]="layout()"
+                      (layoutChange)="layout.set($event)"
                       [cards]="v.cards"
                       [highlighted]="litCardNames()"
                       [selectedName]="selectedCardName()"
@@ -208,6 +211,16 @@ export class DeckPrimerComponent implements OnInit {
 
   readonly panes: Pane[] = ['cards', 'combos', 'plan'];
   readonly pane = signal<Pane>('cards');
+  readonly layout = signal<CardLayout>('list');
+
+  /**
+   * The grid earns the whole window; a column of prose does not.
+   *
+   * Card scans are the one thing here that reward width — the list, the combos
+   * and the plan are text, and a line of text 1700 px wide is harder to read,
+   * not easier.
+   */
+  readonly wide = computed(() => this.pane() === 'cards' && this.layout() === 'grid');
 
   readonly name = signal('');
   readonly deckList = signal('');

@@ -49,15 +49,13 @@ describe('PrimerCardsComponent', () => {
   it('opens on the list, which costs no images', () => {
     render([card()]);
 
-    expect(fixture.componentInstance.layout()).toBe('list');
+    expect(fixture.componentInstance.layout).toBe('list');
     expect(rows().length).toBe(1);
     expect(imgs().length).toBe(0);
   });
 
   it('shows one picture per card in grid', () => {
-    render([card(), card({ name: 'Mana Crypt', oracleId: 'oid-crypt' })]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card(), card({ name: 'Mana Crypt', oracleId: 'oid-crypt' })], { layout: 'grid' });
 
     expect(imgs().map((i) => i.alt)).toEqual(['Sol Ring', 'Mana Crypt']);
     expect(rows().length).toBe(0);
@@ -66,9 +64,7 @@ describe('PrimerCardsComponent', () => {
   it('loads grid images lazily', () => {
     // A hundred card scans is several megabytes, and a phone has a handful on
     // screen. Without this the pane costs the whole deck to open.
-    render([card()]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card()], { layout: 'grid' });
 
     expect(imgs()[0].getAttribute('loading')).toBe('lazy');
   });
@@ -76,25 +72,19 @@ describe('PrimerCardsComponent', () => {
   // The ladder, in order. Each rung is the answer only when the one above it
   // has nothing to give, so each needs its own case.
   it('uses the URL stored on the card when there is one', () => {
-    render([card()]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card()], { layout: 'grid' });
 
     expect(imgs()[0].src).toBe('https://cards.scryfall.io/normal/front/a/b/sol.jpg');
   });
 
   it('asks Scryfall by oracle id when the stored URL is missing', () => {
-    render([card({ imageUrl: null })]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card({ imageUrl: null })], { layout: 'grid' });
 
     expect(imgs()[0].src).toContain('oracleid%3Aoid-sol');
   });
 
   it('falls back to a named placeholder when there is no id either', () => {
-    render([card({ imageUrl: null, oracleId: null })]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card({ imageUrl: null, oracleId: null })], { layout: 'grid' });
 
     expect(imgs()[0].src).toContain('data:image/svg+xml');
   });
@@ -102,9 +92,7 @@ describe('PrimerCardsComponent', () => {
   it('never asks Scryfall for a basic land the builder invented', () => {
     // `basic-<name>-<n>` is not a Scryfall id, so the lookup cannot succeed and
     // the request is pure waste against a rate-limited endpoint.
-    render([card({ name: 'Forest', imageUrl: null, oracleId: 'basic-forest-1' })]);
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card({ name: 'Forest', imageUrl: null, oracleId: 'basic-forest-1' })], { layout: 'grid' });
 
     expect(imgs()[0].src).toContain('data:image/svg+xml');
     expect(imgs()[0].src).not.toContain('scryfall');
@@ -169,17 +157,32 @@ describe('PrimerCardsComponent', () => {
     fixture.componentInstance.toggled.subscribe((c) => seen.push(c.name));
 
     (fixture.nativeElement.querySelector('li') as HTMLElement).click();
-    fixture.componentInstance.layout.set('grid');
+    // OnPush: assigning an input by hand does not mark the view dirty.
+    fixture.componentRef.setInput('layout', 'grid');
     fixture.detectChanges();
     (fixture.nativeElement.querySelector('button[aria-label]') as HTMLElement).click();
 
     expect(seen).toEqual(['Sol Ring', 'Sol Ring']);
   });
 
+  it('asks the parent to switch layout rather than switching itself', () => {
+    // The parent owns it because the page is laid out differently for each —
+    // the grid takes the window, a column of prose keeps a readable measure.
+    const seen: string[] = [];
+    render([card()]);
+    fixture.componentInstance.layoutChange.subscribe((l) => seen.push(l));
+
+    const grid = Array.from(
+      fixture.nativeElement.querySelectorAll('button[aria-pressed]') as NodeListOf<HTMLElement>,
+    ).find((b) => b.textContent?.trim() === 'grid')!;
+    grid.click();
+
+    expect(seen).toEqual(['grid']);
+    expect(fixture.componentInstance.layout).toBe('list');
+  });
+
   it('marks the selected card in the grid for a screen reader', () => {
-    render([card()], { selectedName: 'Sol Ring' });
-    fixture.componentInstance.layout.set('grid');
-    fixture.detectChanges();
+    render([card()], { selectedName: 'Sol Ring', layout: 'grid' });
 
     expect(fixture.nativeElement.querySelector('button[aria-label]').getAttribute('aria-pressed'))
       .toBe('true');

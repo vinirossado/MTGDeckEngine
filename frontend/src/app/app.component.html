@@ -60,7 +60,9 @@
   <!-- ─────────────────── Primer / combo view ─────────────────── -->
   <!-- Self-contained: owns its own input, request and selection state, so it
        adds nothing to this template's size beyond the tab and this block. -->
-  <div *ngIf="mode() === 'primer'" class="max-w-7xl mx-auto w-full px-6 py-6">
+  <!-- No max-width here: the primer sizes its own content, widening only for
+       the card grid. -->
+  <div *ngIf="mode() === 'primer'" class="w-full px-4 py-6 sm:px-6">
     <app-deck-primer />
   </div>
 
