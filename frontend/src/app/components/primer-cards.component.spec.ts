@@ -98,6 +98,54 @@ describe('PrimerCardsComponent', () => {
     expect(imgs()[0].src).not.toContain('scryfall');
   });
 
+  it('splits the list into type groups, in reading order', () => {
+    render([
+      card({ name: 'Island', oracleId: 'oid-i', typeLine: 'Basic Land — Island' }),
+      card({ name: 'Sol Ring', oracleId: 'oid-s', typeLine: 'Artifact' }),
+      card({ name: 'Birds of Paradise', oracleId: 'oid-b', typeLine: 'Creature — Bird' }),
+    ]);
+
+    expect(fixture.componentInstance.groups().map((g) => g.type))
+      .toEqual(['Creature', 'Artifact', 'Land']);
+  });
+
+  it('shows each type with its count', () => {
+    render([
+      card({ name: 'Island', oracleId: 'oid-i', typeLine: 'Basic Land — Island' }),
+      card({ name: 'Forest', oracleId: 'oid-f', typeLine: 'Basic Land — Forest' }),
+    ]);
+
+    const head = fixture.nativeElement.querySelector('h3');
+    expect(head.textContent).toContain('Land');
+    expect(head.textContent).toContain('2');
+  });
+
+  it('groups what the filter left, not the whole deck', () => {
+    // The headers must agree with the rows under them, or the counts lie.
+    render([
+      card({ name: 'Island', oracleId: 'oid-i', typeLine: 'Basic Land — Island' }),
+      card({ name: 'Sol Ring', oracleId: 'oid-s', typeLine: 'Artifact' }),
+    ]);
+    fixture.componentInstance.filter.set('island');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.groups().map((g) => g.type)).toEqual(['Land']);
+  });
+
+  it('groups the grid the same way as the list', () => {
+    render([
+      card({ name: 'Island', oracleId: 'oid-i', typeLine: 'Basic Land — Island' }),
+      card({ name: 'Sol Ring', oracleId: 'oid-s', typeLine: 'Artifact' }),
+    ], { layout: 'grid' });
+
+    // The name and the count are adjacent spans, so textContent runs them
+    // together ("Artifact1"); read the name's own span.
+    const heads = Array.from(
+      fixture.nativeElement.querySelectorAll('h3 span:first-child') as NodeListOf<HTMLElement>,
+    ).map((h) => h.textContent!.trim());
+    expect(heads).toEqual(['Artifact', 'Land']);
+  });
+
   it('filters by name', () => {
     render([card(), card({ name: 'Mana Crypt', oracleId: 'oid-crypt' })]);
     fixture.componentInstance.filter.set('crypt');

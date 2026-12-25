@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, comput
 import { FormsModule } from '@angular/forms';
 import type { PrimerCard } from '../api/api.types';
 import { cardImageSrc, onCardImageError } from '../card-image';
+import { groupByType, type CardTypeGroup } from '../card-types';
 
 export type CardLayout = 'list' | 'grid';
 
@@ -49,8 +50,15 @@ export type CardLayout = 'list' | 'grid';
       </p>
 
       <!-- LIST -->
-      <ul *ngIf="layout === 'list' && visible().length" class="divide-y divide-slate-800">
-        <li *ngFor="let c of visible(); trackBy: trackByName"
+      <div *ngIf="layout === 'list' && visible().length">
+       <div *ngFor="let g of groups(); trackBy: trackByType">
+        <h3 class="sticky top-0 z-10 flex items-baseline gap-2 border-y border-slate-800
+                   bg-slate-900 px-3 py-1.5 text-[11px] uppercase tracking-wide text-slate-400">
+          <span>{{ g.type }}</span>
+          <span class="text-slate-600">{{ g.cards.length }}</span>
+        </h3>
+        <ul class="divide-y divide-slate-800">
+        <li *ngFor="let c of g.cards; trackBy: trackByName"
             class="flex cursor-pointer items-baseline gap-2 px-3 py-3 text-sm"
             [class.opacity-30]="isDimmed(c)"
             [class.bg-emerald-900]="isSelected(c)"
@@ -63,14 +71,22 @@ export type CardLayout = 'list' | 'grid';
             €{{ c.priceEur != null ? (c.priceEur | number:'1.0-2') : '—' }}
           </span>
         </li>
-      </ul>
+        </ul>
+       </div>
+      </div>
 
       <!-- GRID -->
-      <div *ngIf="layout === 'grid' && visible().length"
-           class="grid gap-2 p-2
-                  grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]
-                  sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
-        <button *ngFor="let c of visible(); trackBy: trackByName"
+      <div *ngIf="layout === 'grid' && visible().length">
+       <div *ngFor="let g of groups(); trackBy: trackByType">
+        <h3 class="sticky top-0 z-10 flex items-baseline gap-2 border-y border-slate-800
+                   bg-slate-900 px-3 py-1.5 text-[11px] uppercase tracking-wide text-slate-400">
+          <span>{{ g.type }}</span>
+          <span class="text-slate-600">{{ g.cards.length }}</span>
+        </h3>
+        <div class="grid gap-2 p-2
+                    grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]
+                    sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
+        <button *ngFor="let c of g.cards; trackBy: trackByName"
                 type="button"
                 class="relative overflow-hidden rounded-lg border text-left"
                 [class.opacity-30]="isDimmed(c)"
@@ -95,6 +111,8 @@ export type CardLayout = 'list' | 'grid';
             €{{ c.priceEur != null ? (c.priceEur | number:'1.0-2') : '—' }}
           </span>
         </button>
+        </div>
+       </div>
       </div>
     </div>
   `,
@@ -139,6 +157,13 @@ export class PrimerCardsComponent {
           (c.typeLine ?? '').toLowerCase().includes(q)),
     );
   }
+
+  /** The visible cards, split by type in reading order. */
+  groups(): CardTypeGroup<PrimerCard>[] {
+    return groupByType(this.visible());
+  }
+
+  trackByType = (_: number, g: CardTypeGroup<PrimerCard>) => g.type;
 
   isSelected = (c: PrimerCard) => c.name === this.selectedName;
   isDimmed = (c: PrimerCard) => this.highlighted != null && !this.highlighted.has(c.name);
