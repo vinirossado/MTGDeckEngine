@@ -17,6 +17,7 @@ import type {
 } from './api/api.types';
 import { CardGridComponent } from './components/card-grid.component';
 import { DeckPrimerComponent } from './components/deck-primer.component';
+import { groupByCommander, versionLabel } from './saved-decks';
 import { DeckOptionsComponent } from './components/deck-options.component';
 import { DiscoverResultsComponent } from './components/discover-results.component';
 import {
@@ -61,6 +62,11 @@ export class AppComponent {
   // null = no bracket cap (build the strongest deck the budget allows).
   readonly maxBracket  = signal<number | null>(null);
   readonly deckName    = signal<string>('');
+
+  /** Saved decks grouped by commander, so a commander's versions sit together. */
+  readonly savedByCommander = computed(() => groupByCommander(this.savedDecks()));
+
+  readonly versionLabel = versionLabel;
   readonly savedDecks  = signal<SavedDeckSummary[]>([]);
   readonly showSaved   = signal<boolean>(false);
   readonly showDecklist = signal<boolean>(false);

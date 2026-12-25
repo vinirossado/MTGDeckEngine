@@ -262,20 +262,24 @@
           <p *ngIf="savedDecks().length === 0" class="text-[11px] text-muted">
             Nothing saved yet — build a deck and hit “Build &amp; save”.
           </p>
-          <ul class="space-y-1.5">
-            <li *ngFor="let d of savedDecks()"
+          <!-- Grouped by commander: the reason to save a second deck for one
+               commander is almost always a different budget, so the versions
+               belong together rather than interleaved with everyone else's. -->
+          <div *ngFor="let g of savedByCommander()" class="mb-3 last:mb-0">
+           <div class="flex items-baseline gap-2 mb-1">
+             <h4 class="text-[11px] uppercase tracking-wide text-muted truncate">{{ g.name }}</h4>
+             <span class="text-[10px] text-muted/60 shrink-0">{{ g.decks.length }}</span>
+           </div>
+           <ul class="space-y-1.5">
+            <li *ngFor="let d of g.decks"
                 (click)="openSavedDeck(d.id)"
                 class="group cursor-pointer bg-bg border border-border2 rounded-lg
                        px-3 py-2 hover:border-accent/50">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-sm truncate">{{ d.name }}</div>
-                  <div class="text-[11px] text-muted">
-                    {{ d.cardCount }} cards · €{{ d.totalPriceEur | number:'1.2-2' }}
-                    <span *ngIf="d.budgetEur"> / €{{ d.budgetEur | number:'1.0-0' }} budget</span>
-                    <span *ngIf="d.bracketLevel"> · Bracket {{ d.bracketLevel }}</span>
-                  </div>
-                  <div class="text-[10px] text-muted/70">{{ d.commanderSlug }}</div>
+                  <div class="text-[11px] text-muted">{{ versionLabel(d) }}</div>
+                  <div class="text-[10px] text-muted/70">{{ d.savedAt | date:'yyyy-MM-dd HH:mm' }}</div>
                 </div>
                 <button (click)="deleteSavedDeck(d.id, $event)"
                         title="Delete this deck"
@@ -285,7 +289,8 @@
                 </button>
               </div>
             </li>
-          </ul>
+           </ul>
+          </div>
         </div>
       </section>
 

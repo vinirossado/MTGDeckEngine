@@ -5,6 +5,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { catchError, finalize, of, tap } from 'rxjs';
 import { MtgApiService } from '../api/mtg-api.service';
+import { groupByCommander, versionLabel } from '../saved-decks';
 import { DeckFitComponent } from './deck-fit.component';
 import { PrimerCardsComponent, type CardLayout } from './primer-cards.component';
 import type {
@@ -43,20 +44,23 @@ type Pane = 'cards' | 'combos' | 'plan' | 'fit';
       {{ view() ? 'Open another deck' : 'Open a deck' }}
     </summary>
     <div class="space-y-3 p-4">
-      <div *ngIf="saved().length">
-        <p class="mb-1 text-xs uppercase tracking-wide text-slate-500">Saved</p>
-        <ul class="divide-y divide-slate-800 rounded border border-slate-800">
-          <li *ngFor="let s of saved()">
-            <button class="flex w-full items-baseline gap-2 px-3 py-3 text-left text-sm
-                           hover:bg-slate-800/60"
-                    (click)="open(s.id)">
-              <span class="text-slate-100">{{ s.name }}</span>
-              <span class="ml-auto shrink-0 text-xs text-slate-500">
-                {{ s.cardCount }} · €{{ s.totalPriceEur | number:'1.0-0' }}
-              </span>
-            </button>
-          </li>
-        </ul>
+      <div *ngIf="saved().length" class="space-y-2">
+        <div *ngFor="let g of savedByCommander()">
+          <p class="mb-1 flex items-baseline gap-2 text-xs uppercase tracking-wide text-slate-500">
+            <span class="truncate">{{ g.name }}</span>
+            <span class="shrink-0 text-slate-600">{{ g.decks.length }}</span>
+          </p>
+          <ul class="divide-y divide-slate-800 rounded border border-slate-800">
+            <li *ngFor="let s of g.decks">
+              <button class="w-full px-3 py-3 text-left hover:bg-slate-800/60"
+                      [class.bg-slate-800]="s.id === openId()"
+                      (click)="open(s.id)">
+                <span class="block text-sm text-slate-100">{{ s.name }}</span>
+                <span class="block text-xs text-slate-500">{{ versionLabel(s) }}</span>
+              </button>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <details class="rounded border border-slate-800">
@@ -227,6 +231,11 @@ export class DeckPrimerComponent implements OnInit {
   }
 
   readonly openId = signal<string | null>(null);
+
+  /** The saved decks grouped by commander, so versions of one sit together. */
+  readonly savedByCommander = computed(() => groupByCommander(this.saved()));
+
+  readonly versionLabel = versionLabel;
   readonly pane = signal<Pane>('cards');
   readonly layout = signal<CardLayout>('list');
 

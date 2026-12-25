@@ -118,6 +118,8 @@ export interface SavedDeckSummary {
   bracketLevel: number | null;
   bracketLabel: string | null;
   budgetEur: number | null;
+  /** Null for decks saved before the display name was stored. */
+  commanderName: string | null;
 }
 
 export interface SavedDeck {

@@ -30,7 +30,12 @@ public sealed record SavedDeckSummary(
     DateTimeOffset SavedAt,
     int? BracketLevel,
     string? BracketLabel,
-    decimal? BudgetEur);
+    decimal? BudgetEur,
+    /// <summary>
+    /// The commander's printed name, so a list can group by commander without
+    /// showing a slug. Null for decks saved before it was stored.
+    /// </summary>
+    string? CommanderName = null);
 
 public sealed record SaveDeckRequest(
     string CommanderSlug,

@@ -148,7 +148,7 @@ public sealed class SavedDeckService(IGraphRepository repo, IDeckVerdictStore ve
         var sparql = $@"
 PREFIX mtg: <{MtgVocab.Namespace}>
 
-SELECT ?deck ?name ?commander ?total ?count ?savedAt ?bracketLevel ?bracketLabel ?budget
+SELECT ?deck ?name ?commander ?commanderName ?total ?count ?savedAt ?bracketLevel ?bracketLabel ?budget
 WHERE {{
   GRAPH <{GraphUri}> {{
     ?deck mtg:hasSource     ""saved"" ;
@@ -161,6 +161,7 @@ WHERE {{
     OPTIONAL {{ ?deck mtg:hasBracketLevel  ?bracketLevel }}
     OPTIONAL {{ ?deck mtg:hasBracketLabel  ?bracketLabel }}
     OPTIONAL {{ ?deck mtg:hasBudgetEur     ?budget }}
+    OPTIONAL {{ ?deck mtg:hasCommanderName ?commanderName }}
   }}
 }}
 ORDER BY DESC(?savedAt)";
@@ -180,7 +181,8 @@ ORDER BY DESC(?savedAt)";
                 SavedAt:        Date(row, "savedAt") ?? DateTimeOffset.MinValue,
                 BracketLevel:   Dec(row, "bracketLevel") is decimal bl ? (int)bl : null,
                 BracketLabel:   Str(row, "bracketLabel"),
-                BudgetEur:      Dec(row, "budget")));
+                BudgetEur:      Dec(row, "budget"),
+                CommanderName:  Str(row, "commanderName")));
         }
         return list;
     }
