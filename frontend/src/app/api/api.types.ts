@@ -273,3 +273,95 @@ export interface DeckPrimerRequest {
   primer?: string | null;
   commanderSlug?: string | null;
 }
+
+// ---- fit: cards you already own, placed into a deck ----
+
+export type FitVerdict =
+  | 'Fits'
+  | 'Unresolved'
+  | 'OutOfColorIdentity'
+  | 'Banned'
+  | 'NotAPlayableCard'
+  | 'AlreadyInDeck'
+  | 'NoSlotLeft';
+
+/** A decklist line as the engine resolved it. */
+export interface DeckCardFact {
+  name: string;
+  quantity: number;
+  isCommander: boolean;
+  resolved: boolean;
+  priceEur: number | null;
+  typeLine: string | null;
+  oracleText: string | null;
+  manaValue: number | null;
+  role: CardRole;
+  isGameChanger: boolean;
+  isReserved: boolean;
+}
+
+export interface FittedCard {
+  card: DeckCardFact;
+  /** The slot it would take — the deck card whose job it covers best. */
+  replaces: DeckCardFact;
+  /**
+   * How much of that card's job it covers. NOT a claim that it is better: the
+   * card already in the slot scores higher against itself than anything else.
+   */
+  coverage: number;
+  /** Function overlap with the deck as a whole, 0–1, independent of any slot. */
+  deckFit: number;
+  rationale: string[];
+}
+
+export interface MisfitCard {
+  name: string;
+  verdict: FitVerdict;
+  reason: string;
+}
+
+export interface UnlockedCombo {
+  pieces: string[];
+  ownedPieces: string[];
+  produces: string[];
+  steps: string[];
+  prerequisites: string | null;
+}
+
+export interface ComboUnlock {
+  cardName: string;
+  completes: UnlockedCombo[];
+  oneCardAway: number;
+}
+
+export interface ComboPiece {
+  cardName: string;
+  inAssembled: number;
+  inNearMiss: number;
+}
+
+export interface DeckFitRequest {
+  deckList: string;
+  ownedCards: string[];
+  commanderSlug?: string | null;
+  maxBracket?: number | null;
+  primer?: string | null;
+  savedDeckId?: string | null;
+}
+
+export interface DeckFitPlan {
+  commanderName: string | null;
+  commanderSlug: string | null;
+  /** Ranked by coverage: which slot each card would take. */
+  fits: FittedCard[];
+  misfits: MisfitCard[];
+  /** A second ordering, by what each card turns on. Not a tiebreak on fits. */
+  unlocks: ComboUnlock[];
+  addedPriceEur: number;
+  removedPriceEur: number;
+  bracketBefore: DeckBracket | null;
+  bracketAfter: DeckBracket | null;
+  protectedByPrimer: string[];
+  protectedAsComboPiece: ComboPiece[];
+  notes: string[];
+}

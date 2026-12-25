@@ -17,6 +17,8 @@ import type {
   SavedDeck,
   SavedDeckSummary,
   BuildAndSaveRequest,
+  DeckFitPlan,
+  DeckFitRequest,
   DeckPrimerRequest,
   DeckPrimerView,
   SavePrimerRequest,
@@ -150,6 +152,15 @@ export class MtgApiService {
   /** Save a pasted list together with its primer, so it can be reopened by id. */
   savePrimerDeck(req: SavePrimerRequest): Observable<SavedDeck> {
     return this.http.post<SavedDeck>(`${this.base}/decks/primer/save`, req);
+  }
+
+  /**
+   * Place cards you already own into a deck: where each would go, and why the
+   * rest cannot. Pass `savedDeckId` and the list, primer and commander come
+   * from the saved deck.
+   */
+  deckFit(req: DeckFitRequest): Observable<DeckFitPlan> {
+    return this.http.post<DeckFitPlan>(`${this.base}/decks/fit`, req);
   }
 
   /** The playable view of a deck already saved — the phone's entry point. */

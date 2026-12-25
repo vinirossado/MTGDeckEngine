@@ -5,12 +5,13 @@ import {
 import { FormsModule } from '@angular/forms';
 import { catchError, finalize, of, tap } from 'rxjs';
 import { MtgApiService } from '../api/mtg-api.service';
+import { DeckFitComponent } from './deck-fit.component';
 import { PrimerCardsComponent, type CardLayout } from './primer-cards.component';
 import type {
   DeckPrimerView, PrimerCard, PrimerCombo, PrimerLine, SavedDeckSummary,
 } from '../api/api.types';
 
-type Pane = 'cards' | 'combos' | 'plan';
+type Pane = 'cards' | 'combos' | 'plan' | 'fit';
 
 /**
  * A deck you can read at the table, on a phone.
@@ -29,7 +30,7 @@ type Pane = 'cards' | 'combos' | 'plan';
 @Component({
   selector: 'app-deck-primer',
   standalone: true,
-  imports: [CommonModule, FormsModule, PrimerCardsComponent],
+  imports: [CommonModule, FormsModule, PrimerCardsComponent, DeckFitComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
 <section class="mx-auto w-full space-y-3"
@@ -112,7 +113,7 @@ type Pane = 'cards' | 'combos' | 'plan';
       </header>
 
       <div class="flex gap-1 text-sm">
-        <button *ngFor="let p of panes"
+        <button *ngFor="let p of panes()"
                 class="flex-1 rounded-lg px-3 py-2 transition-colors"
                 [class]="pane() === p
                          ? 'bg-emerald-700 text-white'
@@ -199,9 +200,15 @@ type Pane = 'cards' | 'combos' | 'plan';
         </ul>
       </section>
       <p class="px-1 text-sm text-slate-500" *ngIf="!v.sections.length">
-        This deck has no primer saved.
+        This deck has no primer saved. The engine does not write one — a primer
+        is authored prose, saved with the list.
       </p>
     </div>
+
+    <!-- FIT -->
+    <mtg-deck-fit *ngIf="pane() === 'fit' && openId() as id"
+                  [savedDeckId]="id"
+                  [maxBracket]="v.bracket?.level ?? null" />
   </ng-container>
 </section>
 `,
@@ -209,7 +216,17 @@ type Pane = 'cards' | 'combos' | 'plan';
 export class DeckPrimerComponent implements OnInit {
   private readonly api = inject(MtgApiService);
 
-  readonly panes: Pane[] = ['cards', 'combos', 'plan'];
+  /**
+   * 'fit' is offered only for a deck opened by id, because it works against a
+   * saved deck — the list, primer and commander all travel with the id. A
+   * pasted preview has none, and asking the pilot to paste the list twice is
+   * not a feature.
+   */
+  panes(): Pane[] {
+    return this.openId() ? ['cards', 'combos', 'plan', 'fit'] : ['cards', 'combos', 'plan'];
+  }
+
+  readonly openId = signal<string | null>(null);
   readonly pane = signal<Pane>('cards');
   readonly layout = signal<CardLayout>('list');
 
@@ -251,10 +268,12 @@ export class DeckPrimerComponent implements OnInit {
     if (!v) return p;
     if (p === 'cards') return `Cards ${v.cardCount}`;
     if (p === 'combos') return `Combos ${v.combos.length}`;
+    if (p === 'fit') return 'Fit';
     return 'Plan';
   }
 
   open(id: string): void {
+    this.openId.set(id);
     this.run(this.api.savedDeckPrimer(id));
     history.replaceState(null, '', `?deck=${encodeURIComponent(id)}`);
   }

@@ -51,7 +51,9 @@ public sealed class SavedDeckService(IGraphRepository repo, IDeckVerdictStore ve
         var total = cards.Sum(c => c.PriceEur ?? 0m);
         var deck = new SavedDeck(
             Id:             id,
-            Name:           string.IsNullOrWhiteSpace(name) ? DefaultName(commanderSlug, savedAt) : name.Trim(),
+            Name:           string.IsNullOrWhiteSpace(name)
+                                ? DefaultName(commanderName, commanderSlug, budgetEur, bracket, savedAt)
+                                : name.Trim(),
             CommanderSlug:  commanderSlug,
             TotalPriceEur:  total,
             CardCount:      cards.Count,
@@ -357,8 +359,40 @@ WHERE  {{ GRAPH <{GraphUri}> {{ <{deckUri}> ?p ?o }} }}";
         await repo.UpdateAsync(update, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string DefaultName(string slug, DateTimeOffset at)
-        => $"{slug} — {at:yyyy-MM-dd HH:mm}";
+    /// <summary>
+    /// The name a build gets when the caller supplies none.
+    ///
+    /// It leads with the budget, because the reason to save a second deck for
+    /// the same commander is almost always a different budget, and two decks
+    /// called "choco-seeker-of-paradise — 2026-12-25 11.27" and
+    /// "…11.31" cannot be told apart by the thing that differs.
+    ///
+    /// The timestamp survives only as the fallback for a save with no budget,
+    /// where nothing else distinguishes one from the next. Two builds at the
+    /// same budget and bracket do collide on name; the id is the identity and
+    /// the listing carries the date, so that is a readability cost, not an
+    /// ambiguity.
+    /// </summary>
+    internal static string DefaultName(
+        string? commanderName,
+        string slug,
+        decimal? budgetEur,
+        DeckBracket? bracket,
+        DateTimeOffset at)
+    {
+        // Invariant throughout: both the time separator and the decimal
+        // separator are culture-dependent, so the server's locale would
+        // otherwise decide whether a deck is called "EUR 99.5" or "EUR 99,5"
+        // and "11:27" or "11.27". A stored name that varies by machine is not
+        // a name.
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var who = string.IsNullOrWhiteSpace(commanderName) ? slug : commanderName.Trim();
+        if (budgetEur is not { } budget)
+            return string.Create(c, $"{who} — {at:yyyy-MM-dd HH:mm}");
+
+        var band = bracket is null ? "" : string.Create(c, $", B{bracket.Level}");
+        return string.Create(c, $"{who} — EUR {budget:0.##}{band}");
+    }
 
     private static string IdFromUri(string uri)
     {
